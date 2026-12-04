@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.1.0 (2026-12-04)
+
+First release.
+
+- Library of books stored locally in the browser (IndexedDB); add with a file picker,
+  remove per book. Nothing is uploaded.
+- Reader with word-by-word highlighting and auto-scroll synced to the audio; tap a word
+  to jump; manual scrolling pauses auto-scroll with a "Jump to current line" button.
+- Transcript optional: add or replace it later from the library or the reader. Accepts
+  JSON with word timings, or WebVTT / SRT with estimated word timing.
+- Player controls: play/pause, ±15 s, seek slider, speed 0.75–2×, sleep timer
+  (15/30/60 min), text size, keyboard shortcuts on desktop.
+- Listening history per book: every play, pause, skip, seek, tap, speed and sleep-timer
+  event with time, positions and a text snippet; Back to / Go to buttons; time since
+  last listen and session length; Undo button after jumps of 20 s or more.
+- Position saved per book; Media Session lock-screen/headset controls; screen wake lock
+  while playing; installable PWA that works offline.
+- `tools/transcribe.py`: local faster-whisper transcription with word timings
+  (JSON + VTT output).

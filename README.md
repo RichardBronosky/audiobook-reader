@@ -1,49 +1,189 @@
 # Audiobook Reader
 
-A small web app that plays an audiobook and scrolls its transcript in sync,
-highlighting each word as it's spoken. It works on Android (installable as an
-app from Chrome's menu) and on desktop.
+Listen to an audiobook and read along: the transcript scrolls in sync with the audio and
+each word is highlighted as it is spoken. Built for phones (Android Chrome, installable as
+an app) and works on desktop browsers too.
 
-Live: https://bronosky.com/audiobook-reader/
+**Live:** https://bronosky.com/audiobook-reader/ · **Version:** 0.1.0 ([changelog](CHANGELOG.md))
 
-The site holds only the player. Audio and transcripts are added on each device
-with a file picker and stored in that browser's IndexedDB, so no book
-content is ever uploaded or committed here.
+- Word-by-word highlighting with smooth auto-scroll; tap any word to jump there
+- Works with audio only; add a transcript now or later
+- Full listening history with one-tap recovery from accidental skips
+- Speed control, ±15 s, sleep timer, adjustable text size, light and dark themes
+- Lock-screen and headset controls, screen kept awake while playing, works offline
+- A local transcription tool (Whisper) that produces word-level timings
+
+## Your books stay on your device
+
+The website is only the player. It never receives your audio or text: you pick the files
+on your device and they are stored in that browser's local storage (IndexedDB). Nothing is
+uploaded anywhere, so the public site can be used with audiobooks you own without
+redistributing them. Please only use it with recordings you have the right to use, and
+don't commit book audio or transcripts to this repository (`.gitignore` excludes them).
+
+## Quick start
+
+1. **Get a transcript** (optional, see [Making a transcript](#making-a-transcript)).
+   You can skip this and add one later.
+2. **Copy the files to your phone**: the audio file and, if you have it, the `.json`
+   (or `.vtt` / `.srt`) transcript.
+3. **Open the site** in Chrome on the phone and use **Add a book**: choose the audio,
+   optionally the transcript, and a title (otherwise taken from the file).
+4. *(Optional)* Chrome menu → **Add to Home screen** to install it as an app. After the
+   first visit it opens without a network connection.
+
+Adding a book copies it into browser storage, so you can delete the original files from
+your Downloads afterwards. Each device and browser has its own library.
 
 ## Making a transcript
 
 `tools/transcribe.py` runs [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
-on the CPU and writes word-level timings (`.json`, which the player prefers) plus a
-plain `.vtt`:
+on the CPU and writes word-level timings. Requirements: [uv](https://docs.astral.sh/uv/)
+and `ffmpeg` on the `PATH`; uv installs the Python dependencies on first run, and the
+model downloads automatically (about 1.5 GB for the default).
 
 ```sh
-uv run tools/transcribe.py "Book.m4b" media/book          # -> media/book.json, media/book.vtt
-uv run tools/transcribe.py "Book.m4b" media/test --limit 120   # first 2 minutes only
+# Whole book: writes media/book.json (word timings, best) and media/book.vtt (plain subtitles)
+uv run tools/transcribe.py "Book.m4b" media/book --title "Book Title"
+
+# Try the first 2 minutes before committing to a full run
+uv run tools/transcribe.py "Book.m4b" media/test --limit 120
 ```
 
-Needs `ffmpeg` on the PATH. Speed is roughly 7× realtime on a Ryzen 9 7940HS.
+| Option | Default | Meaning |
+|---|---|---|
+| `--model` | `distil-large-v3` | Any faster-whisper model name, e.g. `small.en` (faster), `large-v3` (more accurate, slower) |
+| `--limit SECONDS` | whole file | Only transcribe the start of the file |
+| `--title TITLE` | empty | Stored in the `.json`; used as the book's title when you add it |
 
-To shrink the audio for a phone (speech sounds fine at 32 kbps mono Opus):
+Speed on a modern 8-core laptop CPU is roughly 7–8× realtime with the default model, so a
+2.5-hour book takes around 20 minutes. Progress is printed as it goes. Expect a few
+mistakes with names, foreign words and homophones.
+
+### Shrinking the audio for a phone
+
+Speech sounds fine at 32 kbps mono Opus, which makes a 2.5-hour book about 36 MB:
 
 ```sh
 ffmpeg -i "Book.m4b" -vn -ac 1 -c:a libopus -b:a 32k -application voip media/book.webm
 ```
 
-Then copy the files to the phone, open the site, and add them under **Add a book**.
-The transcript is optional: a book can be added with audio only and its transcript
-attached later, either with **Add transcript** in the library or with the page-plus icon
-in the reader (which also replaces an existing transcript).
+Any format the phone's browser can play works (MP3, M4A/M4B, Opus/WebM, Ogg, …).
+`media/` is ignored by git and is a convenient place to keep these files.
+
+### Transcript formats
+
+The player accepts:
+
+- **JSON from `tools/transcribe.py`** (recommended): word-by-word timing.
+  ```json
+  { "title": "Book Title",
+    "segments": [ { "start": 0.0, "end": 4.2, "text": "He was an old man…",
+                    "words": [[0.0, 0.31, " He"], [0.31, 0.52, " was"], …] } ] }
+  ```
+  `words` may also be objects `{ "start", "end", "word" }`, and a bare array of
+  segments is accepted. Segments without `words` fall back to estimated timing.
+- **WebVTT (`.vtt`) or SubRip (`.srt`)**: any subtitle file. Word timing is estimated by
+  spreading each cue's duration across its words, so highlighting is approximate.
+
+Paragraphs are inferred: a new paragraph starts after a pause of more than one second at
+the end of a sentence (or after about 150 words).
 
 ## Using the player
 
-- Tap any word to jump there.
-- Scrolling by hand pauses auto-scroll; **Jump to current line** resumes it.
-- Speed (0.75–2×), ±15 s, sleep timer (15/30/60 min), text size A−/A+.
-- **History** (clock icon): every play, pause, skip, tap, slider drag, lock-screen/headset
-  seek, speed change and sleep-timer event is logged per book with wall-clock time,
-  from → to positions and a few words of text, and each entry has "Back to" / "Go to" buttons.
-  Each play shows how long it had been since you last listened, and each pause/stop shows
-  how long that session lasted and the stretch of the book it covered.
-  Any jump of 20 s or more also shows an **Undo jump** button for 8 seconds.
-- Position is saved per book. Lock-screen and headset controls work via Media Session.
-- The screen stays on while playing (Wake Lock).
+**Library**: lists your books with progress. **Add transcript** appears on books without
+one; the trash icon removes a book (and its position and history) from this device.
+
+**Reader**:
+
+| Control | What it does |
+|---|---|
+| Tap a word | Jump to that word and play |
+| Scroll by hand | Pauses auto-scroll; **Jump to current line** resumes it |
+| Slider | Seek anywhere |
+| ↺15 / ↻15 | Back / forward 15 seconds |
+| `1×` | Cycle speed: 0.75, 1, 1.25, 1.5, 1.75, 2 |
+| `Zz` | Sleep timer: cycles off → 15 → 30 → 60 minutes |
+| Clock icon | Listening history (below) |
+| Page-plus icon | Add or replace this book's transcript |
+| A− / A+ | Text size |
+
+On desktop: <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds.
+
+Your position is saved continuously per book. Lock-screen, notification and headset
+buttons work through the Media Session API. The screen is kept on while audio is playing so
+you can read along (released when paused).
+
+### Listening history
+
+Every action that changes playback is logged per book: open, play, pause, skip, word tap,
+slider drag, lock-screen/headset seek, keyboard skip, speed change, sleep timer, transcript
+change, and reaching the end. The **History** sheet shows them newest first, each with:
+
+- the time of day (and date, if not today) and what happened, including where a play or
+  pause came from (button, lock screen / headset, sleep timer, system);
+- the position, or *from → to* for jumps, plus a few words of the text at that point;
+- **Back to** (where you were before a jump) and **Go to** (where it took you) buttons.
+
+Listening sessions are summarized inline: each play shows **how long since you last
+listened**, each pause or stop shows **how long you listened** and which stretch of the
+book that covered, and a session in progress shows at the top as **Playing now**.
+
+Any jump of 20 seconds or more also shows an **Undo jump** button for 8 seconds. Undoing and
+jumping from history are logged too, so they can be undone the same way. The last 1,000
+events per book are kept.
+
+## Where data is stored
+
+Everything is local to the browser profile on that device:
+
+| What | Where |
+|---|---|
+| Books (audio file, transcript, title, duration) | IndexedDB database `audiobook-reader`, store `books` |
+| Playback position | `localStorage` key `pos:<book id>` |
+| Listening history | `localStorage` key `hist:<book id>` |
+| Speed and text size | `localStorage` key `prefs` |
+| The app itself (for offline use) | Service worker cache `abr-v*` |
+
+The app asks the browser for persistent storage so books aren't evicted when space is
+low. Clearing the site's data in browser settings removes everything.
+
+## Project layout
+
+```
+docs/                  the web app, served by GitHub Pages (no build step)
+  index.html           markup for the library and reader views
+  app.js               all behaviour: storage, parsing, sync, controls, history
+  style.css            styles (dark and light follow the system theme)
+  sw.js                service worker: network first, cached copy when offline
+  manifest.webmanifest PWA manifest, icon.svg app icon
+tools/transcribe.py    Whisper transcription with word timings (uv script)
+media/                 your local audio and transcripts (git-ignored)
+```
+
+## Development
+
+There are no dependencies or build step. Serve `docs/` and open it:
+
+```sh
+python3 -m http.server -d docs 8000    # then open http://localhost:8000
+```
+
+The service worker registers only over HTTPS, so local testing always gets fresh files.
+After changing app files, bump `CACHE` in `docs/sw.js` so installed copies refresh their
+offline cache.
+
+**Deploying**: GitHub Pages publishes the `docs/` folder of `main`; pushing to `main` is
+the deployment. In a fork, enable it under *Settings → Pages → Deploy from a branch →
+`main` / `docs`*.
+
+## Browser support
+
+Built for current Chrome on Android and tested in desktop Chromium; other modern browsers
+should work. It needs IndexedDB, Blob URLs and `<audio>`; Media Session, Wake Lock and the service worker are used when
+available. iOS Safari should work but is untested, and its storage limits may be too
+small for long books.
+
+## License
+
+[MIT](LICENSE). The license covers this code only, not any audiobook you use with it.

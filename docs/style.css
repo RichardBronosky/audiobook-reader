@@ -137,3 +137,4 @@ code { font-size: .9em; }
 #hist-list .dur.gap { background: var(--line); }
 #hist-list .dur[hidden] { display: none; }
 #hist-list li.live .what { color: var(--accent); }
+.hint a { color: inherit; }
