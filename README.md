@@ -8,6 +8,7 @@ an app) and works on desktop browsers too.
 
 - Word-by-word highlighting with smooth auto-scroll; tap any word to jump there
 - Chapters: from the audio file, a list you write, or detected automatically
+- Highlights, with the page number in *your* printed edition, found in one or two questions
 - Works with audio only; add a transcript now or later
 - Full listening history with one-tap recovery from accidental skips
 - Speed control, ±15 s, sleep timer, adjustable text size, light and dark themes
@@ -139,13 +140,48 @@ one; the trash icon removes a book (and its position and history) from this devi
 | `Zz` | Sleep timer: cycles off → 15 → 30 → 60 minutes |
 | Clock icon | Listening history (below) |
 | Page-plus icon | Add or replace this book's transcript |
-| A− / A+ | Text size |
+| Highlighter icon | Your highlights: page, time, chapter; go to, find/change page, delete, copy all |
+| Aa | Text size (cycles through six sizes) |
 
 On desktop: <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds.
 
 Your position is saved continuously per book. Lock-screen, notification and headset
 buttons work through the Media Session API; their next/previous buttons move by chapter. The screen is kept on while audio is playing so
 you can read along (released when paused).
+
+### Highlights and print page numbers
+
+When playback is paused, a yellow **Highlight** button appears. It selects the sentence
+you're paused on; **+ sentence before / after** widen it. Then either save it, or tap
+**Find the page in my book** to get its page number in the printed copy you own.
+
+Page numbers depend on the edition, and there's no public data mapping this text to
+pages, so the app learns your edition from you:
+
+1. **Once per book, two questions:** the page where the story begins and the page where it
+   ends (it shows you the first and last words). Either can be skipped.
+2. **For each highlight:** it predicts the page and asks *"Is this passage on page 52?"*
+   Answer **Earlier page**, **Yes** or **Later page**, or type the page if you already see it.
+
+How it predicts and narrows down:
+
+- **Prediction:** word position → page, interpolated linearly between the pages you've
+  confirmed. Pages hold about the same number of words, so this is accurate to a page or
+  two.
+- **Narrowing down:** interpolation search with an exponential (galloping) fallback. It
+  asks about the predicted page first. On "earlier" or "later" it steps 1, 2, 4, 8… pages
+  that way until the page is boxed in, then bisects. It never asks about a page that a
+  confirmed page already rules out, since an earlier passage can't be on a later page.
+- **Learning:** every page you confirm becomes another reference point, so predictions keep
+  improving. If an answer contradicts an older one, the newer answer wins.
+
+In a simulation with pages of 160–260 words, after the two setup questions every page was
+found correctly in at most 2 questions (1.3 on average, counting the final "yes").
+Without the setup it takes about 5 questions at first, falling to 1–2 as it learns.
+
+The header shows the estimated page of what's playing (*p. ≈53*) once page numbers are set
+up. **Copy all** in the highlights list copies them as text with pages and times. Creating a
+highlight is logged in History.
 
 ### Listening history
 
@@ -175,6 +211,8 @@ Everything is local to the browser profile on that device:
 | Books (audio file, transcript with chapters, title, duration) | IndexedDB database `audiobook-reader`, store `books` |
 | Playback position | `localStorage` key `pos:<book id>` |
 | Listening history | `localStorage` key `hist:<book id>` |
+| Highlights | `localStorage` key `hl:<book id>` |
+| Confirmed print pages | `localStorage` key `pages:<book id>` |
 | Speed and text size | `localStorage` key `prefs` |
 | The app itself (for offline use) | Service worker cache `abr-v*` |
 
@@ -188,6 +226,7 @@ docs/                  the web app, served by GitHub Pages (no build step)
   index.html           markup for the library and reader views
   app.js               all behaviour: storage, parsing, sync, controls, chapters UI, history
   chapters.js          chapter detection, shared with tools/chapters.mjs
+  pages.js             print-page estimation and the yes/earlier/later page search
   style.css            styles (dark and light follow the system theme)
   sw.js                service worker: network first, cached copy when offline
   manifest.webmanifest PWA manifest, icon.svg app icon

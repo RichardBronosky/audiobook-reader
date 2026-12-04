@@ -57,14 +57,42 @@
     <button id="attach" class="icon" aria-label="Add or replace transcript" title="Add or replace transcript">
       <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6"/></svg>
     </button>
-    <button id="smaller" class="icon txt" aria-label="Smaller text">A−</button>
-    <button id="bigger" class="icon txt" aria-label="Larger text">A+</button>
+    <button id="hls" class="icon" aria-label="Highlights" title="Highlights">
+      <svg viewBox="0 0 24 24"><path d="M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6M9 11l4 4M4 20h16"/></svg>
+    </button>
+    <button id="fs" class="icon txt" aria-label="Text size" title="Text size">Aa</button>
   </header>
 
   <article id="text" lang="en"></article>
 
   <button id="follow" class="pill" hidden>Jump to current line</button>
   <button id="undo" class="pill undo" hidden></button>
+  <button id="mark" class="pill mark" hidden>
+    <svg viewBox="0 0 24 24"><path d="M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6M9 11l4 4"/></svg> Highlight
+  </button>
+
+  <div id="hlsheet" class="sheet-bg" hidden>
+    <div class="sheet" role="dialog" aria-label="Highlight">
+      <div class="sheet-head">
+        <h2 id="hl-title">Highlight</h2>
+        <button id="hl-close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div id="hl-body"></div>
+    </div>
+  </div>
+
+  <div id="hllist" class="sheet-bg" hidden>
+    <div class="sheet" role="dialog" aria-label="Highlights">
+      <div class="sheet-head">
+        <h2>Highlights</h2>
+        <button id="hl-copy" class="hgo alt">Copy all</button>
+        <button id="hll-close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="hl-empty" class="hint">No highlights yet. Pause on a passage and tap <b>Highlight</b>.</p>
+      <ul id="hl-items"></ul>
+      <p id="pg-note" class="hint small"></p>
+    </div>
+  </div>
 
   <div id="chapters" class="sheet-bg" hidden>
     <div class="sheet" role="dialog" aria-label="Chapters">
@@ -123,6 +151,7 @@
 
 <input type="file" id="f-attach" hidden>
 <script src="chapters.js"></script>
+<script src="pages.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

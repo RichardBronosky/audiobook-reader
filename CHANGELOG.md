@@ -11,6 +11,12 @@
 - `tools/chapters.mjs` saves chapters into a transcript `.json`, using the audio file's chapter
   markers, your own `time title` list, or the same detection as the app.
 - Books added before this version get chapters when next opened.
+- Highlights. Pause and tap **Highlight** to mark the sentence (extendable) in yellow.
+  **Find the page in my book** finds its page in your own printed edition: two one-time
+  questions (where the story starts and ends), then interpolation search with galloping
+  and bisection using Earlier / Yes / Later answers, which learns from every confirmed page.
+  Highlights list with go to, change page, delete and copy all. Estimated print page in the header.
+- Text size is now a single **Aa** button that cycles sizes, making room for the highlights icon.
 
 ## 0.1.0 (2026-12-04)
 

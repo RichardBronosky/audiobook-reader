@@ -8,13 +8,14 @@
   --accent: #e0a43c;
   --hl: rgba(224, 164, 60, .28);
   --fs: 21px;
+  --mark: #5e4d17;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f6efe2; --panel: #ece3d2; --line: #d6cab4;
     --ink: #2a241c; --muted: #7a6d5a; --dim: #a89a84;
-    --accent: #a86412; --hl: rgba(224, 164, 60, .35);
+    --accent: #a86412; --hl: rgba(224, 164, 60, .35); --mark: #f8e39a;
     color-scheme: light;
   }
 }
@@ -171,3 +172,32 @@ code { font-size: .9em; }
 #chap-list li.now .what { color: var(--accent); }
 #chap-list li.now { background: linear-gradient(90deg, var(--hl), transparent 70%); margin: 0 -16px; padding: 0 16px; }
 .pill { white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
+
+/* Highlights */
+/* marker look: fill the word and the space after it, so a highlight reads as one stroke */
+#text span.mark { background: var(--mark); box-shadow: .3em 0 0 var(--mark); border-radius: 0; color: var(--ink); }
+#text span.mark.mark-end { box-shadow: none; }
+#text span.mark.on { background: var(--hl); }
+.pill { bottom: calc(200px + env(safe-area-inset-bottom)); }
+.pill.undo { bottom: calc(250px + env(safe-area-inset-bottom)); }
+.pill.mark { bottom: calc(146px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; background: #f5d33b; color: #1a140b; }
+.pill.mark svg { width: 18px; height: 18px; }
+.sheet-head .hgo { margin-right: 4px; }
+.hlq {
+  margin: 4px 0 14px; padding: 10px 14px; border-left: 4px solid #f5d33b; border-radius: 4px;
+  background: var(--bg); font: italic 17px/1.5 "Literata", "Noto Serif", Georgia, serif; color: var(--ink);
+  max-height: 40vh; overflow-y: auto;
+}
+.hlrow { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.hlrow.three button { flex: 1; padding: 12px 6px; }
+.hgo.wide { display: block; width: 100%; margin-top: 10px; padding: 10px; }
+#hl-body .primary { margin-top: 4px; }
+#hl-body p { margin: 0 0 10px; }
+.askp { font-size: 18px; }
+.pgin { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; color: var(--muted); font-size: 14px; }
+.pgin input { width: 6em; padding: 8px 10px; font: inherit; font-size: 17px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#hl-items { list-style: none; margin: 0; padding: 0; }
+#hl-items li { padding: 12px 0; border-top: 1px solid var(--line); }
+#hl-items .pos { color: var(--muted); font-size: 13px; }
+#hl-items .go { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.linkish { color: var(--accent); text-decoration: underline; padding: 0; font-size: inherit; }

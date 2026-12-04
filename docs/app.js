@@ -202,7 +202,7 @@ const LABELS = {
   open: 'Opened book', close: 'Closed book', play: 'Played', pause: 'Paused', ended: 'Reached the end',
   skip: 'Skipped', tap: 'Tapped a word', scrub: 'Dragged the slider', remote: 'Seek from lock screen / headset',
   key: 'Keyboard skip', restore: 'Went back via history', undo: 'Undid a jump', speed: 'Speed', sleep: 'Sleep timer',
-  transcript: 'Transcript added', chapter: 'Jumped to chapter',
+  transcript: 'Transcript added', chapter: 'Jumped to chapter', highlight: 'Highlighted',
 };
 function describe(e) {
   let l = LABELS[e.k] || e.k;
@@ -211,6 +211,7 @@ function describe(e) {
   if (e.k === 'sleep') l += e.x ? ` set for ${e.x} min` : ' fired, paused';
   if ((e.k === 'play' || e.k === 'pause') && e.x) l += ` (${e.x})`;
   if (e.k === 'chapter' && e.x) l += `: ${e.x}`;
+  if (e.k === 'highlight' && e.x) l += ` (p. ${e.x})`;
   return l;
 }
 const isJump = e => Math.abs(e.to - e.from) >= 1;
@@ -323,6 +324,7 @@ async function openBook(id) {
   closeBook();
   ensureChapters(b.transcript, b.duration);   // books added before chapters existed
   book = b; b.opened = Date.now(); putBook(b);
+  highlights = loadJSON(hlKey(b.id), []); anchors = loadJSON(pgKey(b.id), []); labelPage = null;
   $('library').hidden = true; $('reader').hidden = false;
   $('title').textContent = document.title = b.title;
   render(b.transcript);
@@ -346,6 +348,7 @@ function closeBook() {
   savePos(); logEvent('close', audio.currentTime); cause = 'close'; audio.pause(); audio.removeAttribute('src'); audio.load();
   if (objUrl) URL.revokeObjectURL(objUrl);
   book = null; objUrl = null; cur = -1; curChap = -2; chapters = []; $('text').textContent = '';
+  highlights = []; anchors = []; $('mark').hidden = true;
 }
 
 // Paragraph breaks: a pause of over a second after a sentence (tuned on Whisper word timings),
@@ -391,6 +394,8 @@ function render(tr) {
   starts = Float64Array.from(startList);
   box.style.setProperty('--fs', (prefs.fs || 21) + 'px');
   box.scrollTop = 0;
+  applyMarks();
+  $('mark').hidden = !audio.paused;
 }
 
 // Index of the last word that has started at time t.
@@ -410,6 +415,8 @@ function sync(jump) {
     spans[i].classList.add('on'); paras[paraOf[i]].classList.add('now');
     const moved = !old || Math.abs(spans[i].offsetTop - old.offsetTop) > 4;
     cur = i;
+    const pg = anchors.length ? Math.round(Pages.estimate(anchorsW(), i)) : null;
+    if (pg !== labelPage) { labelPage = pg; updateLabel(); }
     if (follow && (moved || jump)) scrollToCur(!jump);
   } else if (jump && follow) scrollToCur(false);
 }
@@ -445,10 +452,203 @@ text.addEventListener('click', e => {
   if (audio.paused) doPlay('tap');
 });
 
+/* ---------- highlights and print page numbers ---------- */
+// Highlights: { id, start, end (seconds of first/last word), text, page|null, at }.
+// Page anchors: { t (seconds of a word), p (page in the reader's print edition) }, learned from
+// their answers. Both are stored by time so they survive replacing the transcript.
+const hlKey = id => 'hl:' + id, pgKey = id => 'pages:' + id;
+const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+let highlights = [], anchors = [];
+function saveMarks() {
+  localStorage.setItem(hlKey(book.id), JSON.stringify(highlights));
+  localStorage.setItem(pgKey(book.id), JSON.stringify(anchors));
+}
+const anchorsW = () => anchors.map(a => ({ w: wordAt(a.t + 0.01), p: a.p }));
+function learnPage(t, p) {
+  // Pages.addAnchor only compares positions, so time works as the position here.
+  anchors = Pages.addAnchor(anchors.map(a => ({ w: a.t, p: a.p })), t, p).map(a => ({ t: a.w, p: a.p }));
+}
+const wordsText = (a, b) => spans.slice(a, b + 1).map(s => s.textContent).join(' ');
+const endsSentence = i => /[.!?]["”’)]*$/.test(spans[i].textContent);
+function sentenceAround(i) {
+  let a = i, b = i;
+  while (a > 0 && i - a < 80 && !endsSentence(a - 1)) a--;
+  while (b < spans.length - 1 && b - i < 80 && !endsSentence(b)) b++;
+  return [a, b];
+}
+function applyMarks() {
+  for (const el of $('text').querySelectorAll('span.mark')) el.classList.remove('mark', 'mark-end');
+  if (!starts || !starts.length) return;
+  for (const h of highlights) {
+    const e = wordAt(h.end + 0.01);
+    for (let i = wordAt(h.start + 0.01); i <= e; i++) spans[i].classList.add('mark');
+    spans[e].classList.add('mark-end');
+  }
+}
+// Where the story itself starts and ends (skipping credits), for the two calibration questions.
+function storyBounds() {
+  const story = chapters.filter(c => c.kind !== 'credits');
+  const a = story.length ? wordAt(story[0].start + 0.06) : 0;
+  const close = chapters.find(c => c.kind === 'credits' && c.start > 60);
+  const b = close ? Math.max(a, wordAt(close.start + 0.06) - 1) : spans.length - 1;
+  return [a, b];
+}
+
+// The highlight sheet: compose → (calibrate) → ask yes/earlier/later → saved.
+let pending = null;   // { a, b, id? } word range being highlighted / edited
+function startHighlight() {
+  if (!starts || !starts.length) return;
+  doPause('highlight');
+  const [a, b] = sentenceAround(Math.max(0, cur));
+  pending = { a, b, base: [a, b] };
+  showCompose();
+  $('hlsheet').hidden = false;
+}
+function body(html) { const el = $('hl-body'); el.innerHTML = html; return el; }
+function quote(a, b) { const q = document.createElement('blockquote'); q.className = 'hlq'; q.textContent = wordsText(a, b); return q; }
+function showCompose() {
+  $('hl-title').textContent = 'Highlight';
+  const el = body(`<div class="hlrow"><button id="hx-prev" class="hgo alt">+ sentence before</button>
+      <button id="hx-next" class="hgo alt">+ sentence after</button><button id="hx-reset" class="hgo alt">Reset</button></div>
+    <button id="hx-find" class="primary">Find the page in my book</button>
+    <button id="hx-save" class="hgo alt wide">Save without a page number</button>`);
+  el.prepend(quote(pending.a, pending.b));
+  $('hx-prev').onclick = () => { if (pending.a > 0) { pending.a = sentenceAround(pending.a - 1)[0]; showCompose(); } };
+  $('hx-next').onclick = () => { if (pending.b < spans.length - 1) { pending.b = sentenceAround(pending.b + 1)[1]; showCompose(); } };
+  $('hx-reset').onclick = () => { [pending.a, pending.b] = pending.base; showCompose(); };
+  $('hx-find').onclick = () => findPage();
+  $('hx-save').onclick = () => saveHighlight(null);
+}
+function findPage() {
+  if (!anchors.length) return calibrate(0);
+  askPage(Pages.search(anchorsW(), pending.a));
+}
+// Two one-time questions give a straight-line page model for the whole book.
+function calibrate(step) {
+  const [a, b] = storyBounds();
+  const w = step === 0 ? a : b;
+  const words = step === 0 ? wordsText(a, Math.min(b, a + 11)) + '…' : '…' + wordsText(Math.max(a, b - 11), b);
+  $('hl-title').textContent = `Set up page numbers (${step + 1} of 2)`;
+  const el = body(`<p>${step === 0
+      ? 'Your edition’s page numbers are unknown, so first two quick questions. Open your book to where the story <b>begins</b>:'
+      : 'Now turn to where the story <b>ends</b>:'}</p>
+    <blockquote class="hlq"></blockquote>
+    <label class="pgin">Page number <input id="cal-p" type="number" inputmode="numeric" min="1"></label>
+    <button id="cal-next" class="primary">Next</button>
+    <button id="cal-skip" class="hgo alt wide">I don’t know / skip</button>`);
+  el.querySelector('blockquote').textContent = words;
+  const input = $('cal-p'); input.focus();
+  const next = () => step === 0 ? calibrate(1) : askPage(Pages.search(anchorsW(), pending.a));
+  $('cal-next').onclick = () => {
+    const p = parseInt(input.value, 10);
+    if (!(p > 0)) { input.focus(); return; }
+    learnPage(starts[w], p); saveMarks(); next();
+  };
+  input.onkeydown = e => { if (e.key === 'Enter') $('cal-next').click(); };
+  $('cal-skip').onclick = next;
+}
+// Interpolation search with galloping: ask the predicted page; earlier/later narrows it down.
+function askPage(srch) {
+  $('hl-title').textContent = 'Find the page';
+  const range = isFinite(srch.hi) ? `pages ${srch.lo}–${srch.hi}` : `page ${srch.lo} or later`;
+  const el = body(`<p class="hint small">Question ${srch.asked + 1}${srch.asked ? ' · narrowed to ' + range : ''}</p>
+    <p class="askp">Is this passage on <b>page ${srch.page}</b>?</p>
+    <div class="hlrow three">
+      <button data-a="earlier" class="hgo alt">◀ Earlier page</button>
+      <button data-a="yes" class="hgo">Yes, page ${srch.page}</button>
+      <button data-a="later" class="hgo alt">Later page ▶</button>
+    </div>
+    <label class="pgin">Or type the page <input id="ask-p" type="number" inputmode="numeric" min="1"></label>
+    <button id="ask-set" class="hgo alt wide">Use this page</button>`);
+  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30)));
+  for (const btn of el.querySelectorAll('[data-a]')) btn.onclick = () => {
+    const found = srch.answer(btn.dataset.a);
+    found == null ? askPage(srch) : pageFound(found);
+  };
+  $('ask-set').onclick = () => { const p = parseInt($('ask-p').value, 10); if (p > 0) pageFound(p); };
+  $('ask-p').onkeydown = e => { if (e.key === 'Enter') $('ask-set').click(); };
+}
+function pageFound(p) {
+  learnPage(starts[pending.a], p);
+  saveHighlight(p);
+}
+function saveHighlight(page) {
+  const a = pending.a, b = pending.b;
+  const h = highlights.find(x => x.id === pending.id) ||
+    { id: Date.now().toString(36), at: Date.now() };
+  Object.assign(h, { start: starts[a], end: starts[b], text: wordsText(a, b), page: page ?? h.page ?? null });
+  if (!highlights.includes(h)) { highlights.push(h); logEvent('highlight', h.start, h.start, page ?? undefined); }
+  highlights.sort((x, y) => x.start - y.start);
+  saveMarks(); applyMarks(); labelPage = null; cur = -1; sync(false);
+  pending = null; $('hlsheet').hidden = true;
+  if (!$('hllist').hidden) renderHighlights();
+}
+function closeHlSheet() { pending = null; $('hlsheet').hidden = true; }
+
+// The list of highlights.
+function renderHighlights() {
+  const ul = $('hl-items'); ul.textContent = '';
+  $('hl-empty').hidden = highlights.length > 0;
+  for (const h of highlights) {
+    const li = document.createElement('li'), cn = chapterIndex(chapters, h.start);
+    li.innerHTML = `<blockquote class="hlq"></blockquote><div class="pos"></div>
+      <div class="go"><button class="hgo" data-k="go">Go to</button>
+      <button class="hgo alt" data-k="page"></button><button class="hgo alt" data-k="del">Delete</button></div>`;
+    li.querySelector('.hlq').textContent = h.text;
+    li.querySelector('.pos').textContent = [h.page ? `p. ${h.page}` : 'No page yet', fmt(h.start),
+      cn >= 0 ? chapters[cn].title : ''].filter(Boolean).join(' · ');
+    li.querySelector('[data-k=page]').textContent = h.page ? 'Change page' : 'Find page';
+    li.querySelector('[data-k=go]').onclick = () => { closeHighlights(); seekTo(h.start, 'restore'); };
+    li.querySelector('[data-k=page]').onclick = () => {
+      const a = wordAt(h.start + 0.01), b = wordAt(h.end + 0.01);
+      pending = { a, b, base: [a, b], id: h.id };
+      $('hlsheet').hidden = false; findPage();
+    };
+    li.querySelector('[data-k=del]').onclick = () => {
+      if (!confirm('Delete this highlight?')) return;
+      highlights = highlights.filter(x => x !== h); saveMarks(); applyMarks(); renderHighlights();
+    };
+    ul.append(li);
+  }
+  const n = anchors.length;
+  $('pg-note').innerHTML = n
+    ? `Page numbers are estimated from ${n} page${n > 1 ? 's' : ''} you’ve confirmed in your edition. <button id="pg-reset" class="linkish">Reset page data</button>`
+    : 'Page numbers: the first time you use “Find the page”, you’ll be asked two questions to learn your edition.';
+  const r = $('pg-reset');
+  if (r) r.onclick = () => {
+    if (!confirm('Forget all confirmed pages for this book? Highlights keep their page numbers.')) return;
+    anchors = []; labelPage = null; saveMarks(); updateLabel(); renderHighlights();
+  };
+}
+function openHighlights() { renderHighlights(); $('hllist').hidden = false; }
+function closeHighlights() { $('hllist').hidden = true; }
+$('hl-copy').onclick = async () => {
+  const out = highlights.map(h => `${h.page ? 'p. ' + h.page : '(no page)'} [${fmt(h.start)}]\n“${h.text}”`).join('\n\n');
+  try { await navigator.clipboard.writeText(`${book.title}: highlights\n\n${out}\n`); $('hl-copy').textContent = 'Copied'; }
+  catch { $('hl-copy').textContent = 'Copy failed'; }
+  setTimeout(() => { $('hl-copy').textContent = 'Copy all'; }, 1500);
+};
+$('mark').onclick = startHighlight;
+$('hl-close').onclick = closeHlSheet;
+$('hll-close').onclick = closeHighlights;
+$('hlsheet').addEventListener('click', e => { if (e.target.id === 'hlsheet') closeHlSheet(); });
+$('hllist').addEventListener('click', e => { if (e.target.id === 'hllist') closeHighlights(); });
+
 /* ---------- chapter navigation ---------- */
+// Header subtitle: current chapter and, once pages are calibrated, the estimated print page.
+let labelPage = null;
+function updateLabel() {
+  const parts = [];
+  // Keep it short enough for a phone header: drop "n of N" once a page estimate is shown.
+  if (curChap >= 0 && chapters[curChap]) parts.push(chapters[curChap].title +
+    (labelPage == null ? ` · ${curChap + 1} of ${chapters.length}` : ''));
+  if (labelPage != null) parts.push(`p. ≈${labelPage}`);
+  $('chap-now').textContent = parts.join(' · ');
+  $('chap-now').hidden = !parts.length;
+}
 function drawChapterUI() {
   const has = chapters.length > 0;
-  $('chap-now').hidden = !has; $('prevch').hidden = !has; $('nextch').hidden = !has;
+  $('prevch').hidden = !has; $('nextch').hidden = !has;
   const ticks = $('ticks'); ticks.textContent = '';
   const d = (book && book.duration) || audio.duration;
   if (has && d) for (const c of chapters.slice(1)) {
@@ -459,7 +659,7 @@ function updateChapter() {
   const n = chapterIndex(chapters, audio.currentTime);
   if (n === curChap) return;
   curChap = n;
-  $('chap-now').textContent = n >= 0 ? `${chapters[n].title} · ${n + 1} of ${chapters.length}` : '';
+  updateLabel();
   if (!$('chapters').hidden) renderChapters();
 }
 function goChapter(n) {
@@ -500,7 +700,7 @@ function openChapters() {
   const now = $('chap-list').querySelector('.now'); if (now) now.scrollIntoView({ block: 'center' });
 }
 function closeChapters() { $('chapters').hidden = true; }
-$('chap-now').onclick = openChapters;
+$('chap-now').onclick = () => chapters.length ? openChapters() : openHighlights();
 $('chap-close').onclick = closeChapters;
 $('chapters').addEventListener('click', e => { if (e.target.id === 'chapters') closeChapters(); });
 $('prevch').onclick = prevChapter;
@@ -517,11 +717,14 @@ $('speed').onclick = () => {
   audio.playbackRate = prefs.rate = r; savePrefs(); $('speed').textContent = r + '×';
   logEvent('speed', audio.currentTime, audio.currentTime, r);
 };
-const setFs = d => { prefs.fs = Math.min(36, Math.max(14, (prefs.fs || 21) + d)); savePrefs();
-  text.style.setProperty('--fs', prefs.fs + 'px'); requestAnimationFrame(() => scrollToCur(false)); };
-$('smaller').onclick = () => setFs(-2);
-$('bigger').onclick = () => setFs(2);
+// Text size: tap Aa to cycle through sizes.
+const SIZES = [16, 18, 21, 24, 28, 32];
+$('fs').onclick = () => {
+  prefs.fs = SIZES[(SIZES.indexOf(prefs.fs || 21) + 1) % SIZES.length]; savePrefs();
+  text.style.setProperty('--fs', prefs.fs + 'px'); requestAnimationFrame(() => scrollToCur(false));
+};
 $('hist').onclick = openHistory;
+$('hls').onclick = () => book && openHighlights();
 $('hist-close').onclick = closeHistory;
 $('history').addEventListener('click', e => { if (e.target.id === 'history') closeHistory(); });
 $('attach').onclick = () => book && pickTranscript(book.id);
@@ -556,13 +759,14 @@ async function wake(on) {
 
 audio.addEventListener('play', () => {
   if (book && audio.src) logEvent('play', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
-  $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause');
+  $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause'); $('mark').hidden = true;
   cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); wake(true);
 });
 audio.addEventListener('ended', () => logEvent('ended', audio.currentTime));
 audio.addEventListener('pause', () => {
   if (cause !== 'close' && book && audio.src && !audio.ended) logEvent('pause', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
   $('play').classList.remove('playing'); $('play').setAttribute('aria-label', 'Play');
+  $('mark').hidden = !(book && starts && starts.length);
   cancelAnimationFrame(raf); savePos(); wake(false);
 });
 audio.addEventListener('timeupdate', () => {
