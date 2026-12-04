@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Export/import the complete reader library, including audio, transcripts, listening
+  progress, highlights, print pages, history and settings, to another reader or localhost.
+
+- Page lookup can match the first and last words of a print page, with a preview to
+  confirm the match, so readers can locate a passage without scanning the whole page.
+
 - Fix: Highlight preserves selected text and exact character boundaries instead of replacing
   the selection with the current sentence. Selecting text no longer starts word-tap playback.
 

@@ -185,6 +185,11 @@ In a simulation with pages of 160–260 words, after the two setup questions eve
 found correctly in at most 2 questions (1.3 on average, counting the final "yes").
 Without the setup it takes about 5 questions at first, falling to 1–2 as it learns.
 
+If scanning a page is difficult, choose **Enter the first words of the page** in the
+page questions. Enter the page number and a few words from both its beginning and end.
+Confirm the matched text to locate the passage or narrow the search. If the words occur
+more than once, add more words to identify the page.
+
 The header shows the estimated page of what's playing (*p. ≈53*) once page numbers are set
 up. **Copy all** in the highlights list copies them as text with pages and times. Creating a
 highlight is logged in History. To mark an exact passage, select its text before tapping
@@ -226,6 +231,20 @@ Everything is local to the browser profile on that device:
 
 The app asks the browser for persistent storage so books aren't evicted when space is
 low. Clearing the site's data in browser settings removes everything.
+
+## Move your library to another reader
+
+In the library screen, choose **Export reader data** to download a single `.abr` file.
+It includes every book’s audio and transcript, listening position, exact highlights,
+confirmed print pages, listening history, and reader settings. Nothing is uploaded.
+Open another reader (including `http://localhost:8000`) and choose **Import reader data**.
+The import adds books and asks before replacing books with matching IDs. Other books stay
+in the destination reader. Keep the backup until you have checked the imported library.
+
+For local development, export once from your regular reader, start the server below,
+and import the file there. Reloads keep the local reader’s data; no deployment is needed
+to try changes. Keep using the same hostname and port, since browser storage belongs to
+each site address. Audio is included, so the backup can be as large as your library.
 
 ## Project layout
 

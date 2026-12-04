@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../docs"
 build="${1:-$(date +%Y%m%d.%H%M%S)}"
-sed -i -E "s/(style\.css|chapters\.js|pages\.js|app\.js)(\?v=[^\"]*)?\"/\1?v=${build}\"/g; s/\(build [^)]*\)/(build ${build})/" index.html
+sed -i -E "s/(style\.css|chapters\.js|pages\.js|backup\.js|app\.js)(\?v=[^\"]*)?\"/\1?v=${build}\"/g; s/\(build [^)]*\)/(build ${build})/" index.html
 sed -i -E "s/const CACHE = 'abr-[^']*';/const CACHE = 'abr-${build}';/" sw.js
 echo "build ${build}"
 grep -nE "\?v=|\(build " index.html; grep -n "const CACHE" sw.js

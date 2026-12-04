@@ -7,7 +7,7 @@
 <title>Audiobook Reader</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261204.033234">
+<link rel="stylesheet" href="style.css?v=20261204.034855">
 </head>
 <body>
 
@@ -35,8 +35,18 @@
       <button type="submit" class="primary">Add to library</button>
       <p id="add-status" class="hint" aria-live="polite"></p>
     </form>
+    <section class="card transfer">
+      <h2>Move to another reader</h2>
+      <p class="hint small">Export your books, audio, transcripts, progress, highlights, page data, history and settings. Import the file in another browser or a local test reader.</p>
+      <div class="hlrow">
+        <button id="export-backup" class="hgo">Export reader data</button>
+        <button id="import-backup" class="hgo alt">Import reader data</button>
+      </div>
+      <input id="backup-file" type="file" accept=".abr" hidden>
+      <p id="backup-status" class="hint small" role="status"></p>
+    </section>
     <p class="hint small" id="storage"></p>
-    <p class="hint small">Audiobook Reader 0.2.0-dev (build 20261204.033234) ·
+    <p class="hint small">Audiobook Reader 0.2.0-dev (build 20261204.034855) ·
       <a href="https://github.com/RichardBronosky/audiobook-reader">source &amp; instructions</a></p>
   </main>
 </section>
@@ -172,8 +182,9 @@
     document.body.prepend(d);
   });
 </script>
-<script src="chapters.js?v=20261204.033234"></script>
-<script src="pages.js?v=20261204.033234"></script>
-<script src="app.js?v=20261204.033234"></script>
+<script src="chapters.js?v=20261204.034855"></script>
+<script src="pages.js?v=20261204.034855"></script>
+<script src="backup.js?v=20261204.034855"></script>
+<script src="app.js?v=20261204.034855"></script>
 </body>
 </html>

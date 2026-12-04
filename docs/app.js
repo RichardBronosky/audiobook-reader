@@ -182,6 +182,64 @@ function probeDuration(blob) {
   });
 }
 
+/* ---------- transfer between readers (including localhost) ---------- */
+function transferBusy(busy) {
+  $('export-backup').disabled = busy; $('import-backup').disabled = busy;
+}
+$('export-backup').onclick = async () => {
+  transferBusy(true);
+  const status = $('backup-status'); status.textContent = 'Preparing reader backup…';
+  try {
+    const books = await allBooks();
+    const blob = await ReaderBackup.encode(books, localStorage);
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `audiobook-reader-${new Date().toISOString().slice(0, 10)}.abr`;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status.textContent = `Backup download started (${books.length} books). Open the other reader and choose Import reader data.`;
+  } catch (err) { status.textContent = 'Could not export: ' + err.message; }
+  finally { transferBusy(false); }
+};
+$('import-backup').onclick = () => { $('backup-file').value = ''; $('backup-file').click(); };
+$('backup-file').onchange = async () => {
+  const file = $('backup-file').files[0]; if (!file) return;
+  transferBusy(true);
+  const status = $('backup-status'); status.textContent = 'Reading reader backup…';
+  try {
+    const incoming = await ReaderBackup.decode(file), existing = await allBooks();
+    const overlap = incoming.books.filter(b => existing.some(old => old.id === b.id));
+    if (overlap.length && !confirm(`Replace ${overlap.length} existing book(s) and their progress, highlights, page data and history with this backup? Other books stay in the reader.`)) {
+      status.textContent = 'Import cancelled.'; return;
+    }
+    const previous = Object.fromEntries(Object.keys(incoming.storage).map(key => [key, localStorage.getItem(key)]));
+    const writeStorage = values => {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+      }
+    };
+    try {
+      writeStorage(incoming.storage);
+      const db = await dbp;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('books', 'readwrite');
+        tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('Import aborted.'));
+        try { for (const b of incoming.books) tx.objectStore('books').put(b); }
+        catch (err) { tx.abort(); reject(err); }
+      });
+    } catch (err) {
+      // Free space occupied by a partial import before restoring the previous values.
+      for (const key of Object.keys(previous)) localStorage.removeItem(key);
+      writeStorage(previous); throw err;
+    }
+    for (const key of Object.keys(prefs)) delete prefs[key];
+    const restored = JSON.parse(localStorage.getItem('prefs') || '{}');
+    for (const key of ['fs', 'rate']) if (typeof restored?.[key] === 'number') prefs[key] = restored[key];
+    await showLibrary();
+    status.textContent = `Imported ${incoming.books.length} books, with audio and saved reader data.`;
+  } catch (err) { status.textContent = 'Could not import: ' + err.message; }
+  finally { transferBusy(false); }
+};
+
 /* ---------- listening history ---------- */
 // Every play, pause, skip, seek, etc. is logged per book, so an accidental jump
 // can be undone. Entries: { at: wall-clock ms, k: kind, from: seconds, to: seconds, x: extra }
@@ -617,14 +675,56 @@ function askPage(srch) {
       <button data-a="later" class="hgo alt">Later page ▶</button>
     </div>
     <label class="pgin">Or type the page <input id="ask-p" type="number" inputmode="numeric" min="1"></label>
-    <button id="ask-set" class="hgo alt wide">Use this page</button>`);
+    <button id="ask-set" class="hgo alt wide">Use this page</button>
+    <button id="ask-words" class="hgo alt wide">Enter the first words of the page</button>`);
   el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30), pending.aOffset, pending.b <= pending.a + 30 ? pending.bOffset : undefined));
   for (const btn of el.querySelectorAll('[data-a]')) btn.onclick = () => {
     const found = srch.answer(btn.dataset.a);
     found == null ? askPage(srch) : pageFound(found);
   };
+  $('ask-words').onclick = () => enterPageWords(srch);
   $('ask-set').onclick = () => { const p = parseInt($('ask-p').value, 10); if (p > 0) pageFound(p); };
   $('ask-p').onkeydown = e => { if (e.key === 'Enter') $('ask-set').click(); };
+}
+// A reader can transcribe the edges of any open print page instead of scanning it.
+function enterPageWords(srch) {
+  $('hl-title').textContent = 'Match the page';
+  const el = body(`<p>Open your book to page ${srch.page}, or any nearby page. Enter a few words from its beginning and end, leaving out headers and page numbers.</p>
+    <form id="page-words">
+      <label class="page-words">Page number<input id="pw-page" type="number" min="1" step="1" required value="${srch.page}"></label>
+      <label class="page-words">First words on the page<input id="pw-first" type="text" required autocomplete="off"></label>
+      <label class="page-words">Last words on the page<input id="pw-last" type="text" required autocomplete="off"></label>
+      <button class="primary" type="submit">Match these words</button>
+    </form>
+    <p id="pw-status" class="hint" role="status"></p>
+    <div id="pw-match"></div>
+    <button id="pw-back" class="hgo alt wide">Back to page questions</button>`);
+  $('pw-back').onclick = () => askPage(srch);
+  const clearMatch = () => { $('pw-match').textContent = ''; $('pw-status').textContent = ''; };
+  el.querySelector('form').addEventListener('input', clearMatch);
+  $('page-words').onsubmit = e => {
+    e.preventDefault(); clearMatch();
+    const page = Number($('pw-page').value);
+    if (!Number.isInteger(page) || page < 1) return;
+    const match = Pages.matchPage(spans.map(sp => sp.textContent), $('pw-first').value, $('pw-last').value);
+    if (match.error) { $('pw-status').textContent = match.error; return; }
+    const { a, b } = match, inside = pending.a >= a && pending.a <= b;
+    $('pw-status').textContent = inside
+      ? `The passage starts on page ${page}. Confirm the matched page below.`
+      : `The passage starts ${pending.a < a ? 'before' : 'after'} page ${page}. Confirm this match to narrow the search.`;
+    const result = $('pw-match');
+    result.append(quote(a, Math.min(b, a + 15)));
+    if (b > a + 15) result.append(quote(Math.max(a + 16, b - 15), b));
+    const use = document.createElement('button'); use.className = 'primary';
+    use.textContent = 'Use this matched page'; result.append(use);
+    use.onclick = () => {
+      learnPage(starts[a], page); learnPage(starts[b], page); saveMarks();
+      labelPage = null;
+      if (inside) pageFound(page);
+      else askPage(Pages.search(anchorsW(), pending.a));
+    };
+  };
+  $('pw-first').focus();
 }
 function pageFound(p) {
   learnPage(starts[pending.a], p);

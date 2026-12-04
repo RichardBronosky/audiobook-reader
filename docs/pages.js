@@ -85,7 +85,34 @@
     };
   }
 
-  const api = { estimate, bounds, addAnchor, search, DEFAULT_WORDS_PER_PAGE };
+  // Match print-page boundaries despite punctuation, case, spacing, or line-end hyphens.
+  // Keep all plausible pairs: repeated phrases must be clarified, never silently guessed.
+  function matchPage(words, first, last) {
+    const normal = s => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const head = normal(first), tail = normal(last);
+    if (head.length < 6 || tail.length < 6) return { error: 'Enter a few more words in both fields.' };
+    let text = '';
+    const indices = [];
+    words.forEach((w, i) => {
+      const value = normal(w); text += value;
+      for (let n = 0; n < value.length; n++) indices.push(i);
+    });
+    const occurrences = phrase => {
+      const out = [];
+      for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + 1)) out.push(at);
+      return out;
+    };
+    const pairs = new Map();
+    for (const a of occurrences(head)) for (const b of occurrences(tail)) {
+      const start = indices[a], end = indices[b + tail.length - 1];
+      if (b < a || b + tail.length < a + head.length || end - start > 1200) continue;
+      pairs.set(start + ':' + end, { a: start, b: end });
+      if (pairs.size > 1) return { error: 'Those words match more than one passage. Enter more words to narrow it down.' };
+    }
+    return pairs.size ? [...pairs.values()][0] : { error: 'No matching page found. Check the words or try a longer phrase from each end of the page.' };
+  }
+
+  const api = { matchPage, estimate, bounds, addAnchor, search, DEFAULT_WORDS_PER_PAGE };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Pages = api;
 })(typeof self !== 'undefined' ? self : this);
