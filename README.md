@@ -4,7 +4,7 @@ A small web app that plays an audiobook and scrolls its transcript in sync,
 highlighting each word as it's spoken. It works on Android (installable as an
 app from Chrome's menu) and on desktop.
 
-Live: https://richardbronosky.github.io/audiobook-reader/
+Live: https://bronosky.com/audiobook-reader/
 
 The site holds only the player. Audio and transcripts are added on each device
 with a file picker and stored in that browser's IndexedDB, so no book
