@@ -1,5 +1,5 @@
 // App-shell cache so the reader opens offline. Books themselves live in IndexedDB.
-const CACHE = 'abr-v7';
+const CACHE = 'abr-2026-12-04.5';
 const SHELL = ['./', 'index.html', 'style.css', 'chapters.js', 'pages.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {

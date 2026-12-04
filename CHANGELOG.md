@@ -20,6 +20,10 @@
   the passage you're on without making a highlight.
 - Fix: the service worker could serve files up to 10 minutes stale after a deployment
   (GitHub Pages HTTP cache); it now revalidates every request. The build shows in the library footer.
+- Fix: after an update, a browser could combine the new page with old cached JavaScript, so
+  the app failed to start and the library looked empty (the data was safe). Asset URLs are
+  now versioned per build (`tools/bump-build.sh`), and a startup failure shows a banner
+  instead of an empty library.
 - Text size is now a single **Aa** button that cycles sizes, making room for the highlights icon.
 
 ## 0.1.0 (2026-12-04)

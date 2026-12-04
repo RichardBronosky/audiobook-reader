@@ -7,7 +7,7 @@
 <title>Audiobook Reader</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026-12-04.5">
 </head>
 <body>
 
@@ -36,7 +36,7 @@
       <p id="add-status" class="hint" aria-live="polite"></p>
     </form>
     <p class="hint small" id="storage"></p>
-    <p class="hint small">Audiobook Reader 0.2.0-dev (build 2026-12-04.4) ·
+    <p class="hint small">Audiobook Reader 0.2.0-dev (build 2026-12-04.5) ·
       <a href="https://github.com/RichardBronosky/audiobook-reader">source &amp; instructions</a></p>
   </main>
 </section>
@@ -158,8 +158,22 @@
 </section>
 
 <input type="file" id="f-attach" hidden>
-<script src="chapters.js"></script>
-<script src="pages.js"></script>
-<script src="app.js"></script>
+<script>
+  // If the app fails to start (e.g. a stale cached file after an update), say so instead of
+  // showing what looks like an empty library. Books and history are never touched by this.
+  window.addEventListener('error', e => {
+    if (window.appStarted || document.getElementById('boot-error')) return;
+    const d = document.createElement('div'); d.id = 'boot-error';
+    d.innerHTML = '<b>The app didn’t start properly</b>, probably a half-updated copy in the browser cache. ' +
+      'Your books, history and highlights are still saved on this device. ' +
+      '<button onclick="location.reload()">Reload</button> (if that doesn’t help, press Ctrl+Shift+R).' +
+      '<br><small></small>';
+    d.querySelector('small').textContent = 'Details: ' + (e.message || e.error);
+    document.body.prepend(d);
+  });
+</script>
+<script src="chapters.js?v=2026-12-04.5"></script>
+<script src="pages.js?v=2026-12-04.5"></script>
+<script src="app.js?v=2026-12-04.5"></script>
 </body>
 </html>

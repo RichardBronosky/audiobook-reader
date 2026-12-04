@@ -828,5 +828,6 @@ document.addEventListener('keydown', e => {
 function route() { const id = location.hash.slice(1); id ? openBook(id) : showLibrary(); }
 window.addEventListener('hashchange', route);
 route();
+window.appStarted = true;
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

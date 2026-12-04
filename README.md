@@ -254,8 +254,11 @@ python3 -m http.server -d docs 8000    # then open http://localhost:8000
 ```
 
 The service worker registers only over HTTPS, so local testing always gets fresh files.
-After changing app files, bump `CACHE` in `docs/sw.js` so installed copies refresh their
-offline cache.
+**After changing anything in `docs/`, run `tools/bump-build.sh` before committing.** It
+stamps a new build id into the asset URLs in `index.html` (`app.js?v=…`), the footer and the
+service worker's cache name. Without it, a browser can pair the new page with old cached
+JavaScript, and the app fails to start. Your data is unaffected, but the library looks
+empty. If startup does fail, the page shows a red banner saying so, with a Reload button.
 
 **Deploying**: GitHub Pages publishes the `docs/` folder of `main`; pushing to `main` is
 the deployment. In a fork, enable it under *Settings → Pages → Deploy from a branch →
