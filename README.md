@@ -39,5 +39,9 @@ in the reader (which also replaces an existing transcript).
 - Tap any word to jump there.
 - Scrolling by hand pauses auto-scroll; **Jump to current line** resumes it.
 - Speed (0.75–2×), ±15 s, sleep timer (15/30/60 min), text size A−/A+.
+- **History** (clock icon): every play, pause, skip, tap, slider drag, lock-screen/headset
+  seek, speed change and sleep-timer event is logged per book with wall-clock time,
+  from → to positions and a few words of text, and each entry has "Back to" / "Go to" buttons.
+  Any jump of 20 s or more also shows an **Undo jump** button for 8 seconds.
 - Position is saved per book. Lock-screen and headset controls work via Media Session.
 - The screen stays on while playing (Wake Lock).

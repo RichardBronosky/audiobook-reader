@@ -102,7 +102,7 @@ async function showLibrary() {
     li.querySelector('.open').onclick = () => { location.hash = b.id; };
     li.querySelector('.del').onclick = async () => {
       if (!confirm(`Remove “${b.title}” from this device?`)) return;
-      await delBook(b.id); localStorage.removeItem(posKey(b.id)); showLibrary();
+      await delBook(b.id); localStorage.removeItem(posKey(b.id)); localStorage.removeItem(histKey(b.id)); showLibrary();
     };
     ul.append(li);
   }
@@ -147,7 +147,7 @@ $('f-attach').onchange = async () => {
   try {
     const tr = await readTranscript(f);
     const b = await getBook(id); b.transcript = tr; await putBook(b);
-    if (book && book.id === id) { book.transcript = tr; render(tr); cur = -1; follow = true; $('follow').hidden = true; sync(true); }
+    if (book && book.id === id) { logEvent('transcript', audio.currentTime); book.transcript = tr; render(tr); cur = -1; follow = true; $('follow').hidden = true; sync(true); }
     else showLibrary();
   } catch (err) { alert('Could not read that transcript: ' + err.message); }
 };
@@ -161,6 +161,93 @@ function probeDuration(blob) {
     a.src = url;
   });
 }
+
+/* ---------- listening history ---------- */
+// Every play, pause, skip, seek, etc. is logged per book, so an accidental jump
+// can be undone. Entries: { at: wall-clock ms, k: kind, from: seconds, to: seconds, x: extra }
+const HIST_MAX = 1000;
+const histKey = id => 'hist:' + id;
+const loadHist = id => { try { return JSON.parse(localStorage.getItem(histKey(id)) || '[]'); } catch { return []; } };
+function logEvent(k, from, to = from, x) {
+  if (!book) return;
+  const h = loadHist(book.id);
+  const e = { at: Date.now(), k, from: +(+from || 0).toFixed(1), to: +(+to || 0).toFixed(1) };
+  if (x !== undefined) e.x = x;
+  h.push(e);
+  if (h.length > HIST_MAX) h.splice(0, h.length - HIST_MAX);
+  localStorage.setItem(histKey(book.id), JSON.stringify(h));
+  if (!$('history').hidden) renderHistory();
+}
+const LABELS = {
+  open: 'Opened book', close: 'Closed book', play: 'Played', pause: 'Paused', ended: 'Reached the end',
+  skip: 'Skipped', tap: 'Tapped a word', scrub: 'Dragged the slider', remote: 'Seek from lock screen / headset',
+  key: 'Keyboard skip', restore: 'Went back via history', undo: 'Undid a jump', speed: 'Speed', sleep: 'Sleep timer',
+  transcript: 'Transcript added',
+};
+function describe(e) {
+  let l = LABELS[e.k] || e.k;
+  if (e.k === 'skip' || e.k === 'key') l += ` ${e.to >= e.from ? '+' : '−'}${Math.round(Math.abs(e.to - e.from))}s`;
+  if (e.k === 'speed') l += ` ${e.x}×`;
+  if (e.k === 'sleep') l += e.x ? ` set for ${e.x} min` : ' fired, paused';
+  if ((e.k === 'play' || e.k === 'pause') && e.x) l += ` (${e.x})`;
+  return l;
+}
+const isJump = e => Math.abs(e.to - e.from) >= 1;
+// A few words of transcript at a position, to recognise where it was.
+function snippet(t) {
+  if (!starts || !starts.length) return '';
+  const i = wordAt(t);
+  return spans.slice(i, i + 9).map(s => s.textContent).join(' ') + '…';
+}
+function clock(ms) {
+  const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
+  const tm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return today ? tm : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + tm;
+}
+function renderHistory() {
+  const ul = $('hist-list'); ul.textContent = '';
+  const h = book ? loadHist(book.id) : [];
+  $('hist-empty').hidden = h.length > 0;
+  for (let n = h.length - 1; n >= 0; n--) {
+    const e = h[n], li = document.createElement('li');
+    li.innerHTML = `<div class="hrow"><span class="what"></span><span class="when"></span></div>
+      <div class="pos"></div><div class="snip"></div><div class="go"></div>`;
+    li.querySelector('.what').textContent = describe(e);
+    li.querySelector('.when').textContent = clock(e.at);
+    li.querySelector('.pos').textContent = isJump(e) ? `${fmt(e.from)} → ${fmt(e.to)}` : `at ${fmt(e.from)}`;
+    li.querySelector('.snip').textContent = snippet(e.from);
+    const go = li.querySelector('.go');
+    const btn = (label, t, cls) => { const b = document.createElement('button'); b.textContent = label; b.className = cls;
+      b.onclick = () => { seekTo(t, 'restore'); closeHistory(); }; go.append(b); };
+    btn(isJump(e) ? `Back to ${fmt(e.from)}` : `Go to ${fmt(e.from)}`, e.from, 'hgo');
+    if (isJump(e)) btn(`Go to ${fmt(e.to)}`, e.to, 'hgo alt');
+    ul.append(li);
+  }
+}
+function openHistory() { renderHistory(); $('history').hidden = false; }
+function closeHistory() { $('history').hidden = true; }
+
+// All position changes go through here so they are logged, and big jumps offer Undo.
+let undoTimer = 0;
+function seekTo(t, kind) {
+  if (!audio.duration) return;
+  const from = audio.currentTime, to = Math.min(Math.max(0, t), audio.duration);
+  audio.currentTime = to;
+  logEvent(kind, from, to);
+  follow = true; $('follow').hidden = true; sync(true); updateTime();
+  if (kind !== 'undo' && Math.abs(to - from) >= 20) offerUndo(from);
+}
+function offerUndo(from) {
+  const u = $('undo');
+  u.textContent = `Undo jump · back to ${fmt(from)}`; u.hidden = false;
+  u.onclick = () => { u.hidden = true; seekTo(from, 'undo'); };
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => { u.hidden = true; }, 8000);
+}
+
+// Why the next play/pause event happened (button, sleep timer...); otherwise it came from the system.
+let cause = '';
+const doPlay = c => { cause = c; audio.play(); };
+const doPause = c => { cause = c; audio.pause(); };
 
 /* ---------- reader ---------- */
 let book = null, starts = null, spans = [], paraOf = [], paras = [], cur = -1, follow = true, raf = 0, objUrl = null;
@@ -180,6 +267,7 @@ async function openBook(id) {
   const pos = +localStorage.getItem(posKey(id)) || 0;
   audio.addEventListener('loadedmetadata', () => {
     audio.currentTime = pos; $('dur').textContent = fmt(audio.duration);
+    logEvent('open', pos);
     sync(true);
   }, { once: true });
   if ('mediaSession' in navigator) {
@@ -189,7 +277,7 @@ async function openBook(id) {
 }
 function closeBook() {
   if (!book) return;
-  savePos(); audio.pause(); audio.removeAttribute('src'); audio.load();
+  savePos(); logEvent('close', audio.currentTime); cause = 'close'; audio.pause(); audio.removeAttribute('src'); audio.load();
   if (objUrl) URL.revokeObjectURL(objUrl);
   book = null; objUrl = null; cur = -1; $('text').textContent = '';
 }
@@ -278,34 +366,35 @@ $('follow').onclick = () => { follow = true; $('follow').hidden = true; scrollTo
 // Tap a word to jump there.
 text.addEventListener('click', e => {
   const sp = e.target.closest('span[data-i]'); if (!sp) return;
-  audio.currentTime = starts[+sp.dataset.i] + 0.01;
-  follow = true; $('follow').hidden = true;
-  if (audio.paused) audio.play();
-  sync(true);
+  seekTo(starts[+sp.dataset.i] + 0.01, 'tap');
+  if (audio.paused) doPlay('tap');
 });
 
 /* ---------- player controls ---------- */
-const skip = d => { audio.currentTime = Math.min(Math.max(0, audio.currentTime + d), audio.duration || 0); sync(true); };
-$('play').onclick = () => audio.paused ? audio.play() : audio.pause();
+const skip = (d, kind = 'skip') => seekTo(audio.currentTime + d, kind);
+$('play').onclick = () => audio.paused ? doPlay('button') : doPause('button');
 $('rew').onclick = () => skip(-15);
 $('fwd').onclick = () => skip(15);
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 $('speed').onclick = () => {
   const r = RATES[(RATES.indexOf(audio.playbackRate) + 1) % RATES.length] || 1;
   audio.playbackRate = prefs.rate = r; savePrefs(); $('speed').textContent = r + '×';
+  logEvent('speed', audio.currentTime, audio.currentTime, r);
 };
 const setFs = d => { prefs.fs = Math.min(36, Math.max(14, (prefs.fs || 21) + d)); savePrefs();
   text.style.setProperty('--fs', prefs.fs + 'px'); requestAnimationFrame(() => scrollToCur(false)); };
 $('smaller').onclick = () => setFs(-2);
 $('bigger').onclick = () => setFs(2);
+$('hist').onclick = openHistory;
+$('hist-close').onclick = closeHistory;
+$('history').addEventListener('click', e => { if (e.target.id === 'history') closeHistory(); });
 $('attach').onclick = () => book && pickTranscript(book.id);
 $('back').onclick = () => { location.hash = ''; };
 
 const scrub = $('scrub');
 scrub.addEventListener('input', () => { scrubbing = true; $('cur').textContent = fmt(scrub.value / 1000 * audio.duration); });
 scrub.addEventListener('change', () => {
-  scrubbing = false; audio.currentTime = scrub.value / 1000 * audio.duration;
-  follow = true; $('follow').hidden = true; sync(true);
+  scrubbing = false; seekTo(scrub.value / 1000 * audio.duration, 'scrub');
 });
 
 // Sleep timer: tap to cycle off → 15 → 30 → 60 minutes.
@@ -315,7 +404,8 @@ $('sleep').onclick = () => {
   sleepIdx = (sleepIdx + 1) % SLEEPS.length; clearTimeout(sleepTimer);
   const m = SLEEPS[sleepIdx], b = $('sleep');
   b.classList.toggle('armed', !!m); b.textContent = m ? m + 'm' : 'Zz';
-  if (m) sleepTimer = setTimeout(() => { audio.pause(); sleepIdx = 0; b.classList.remove('armed'); b.textContent = 'Zz'; }, m * 60e3);
+  logEvent('sleep', audio.currentTime, audio.currentTime, m);
+  if (m) sleepTimer = setTimeout(() => { logEvent('sleep', audio.currentTime); doPause('sleep timer'); sleepIdx = 0; b.classList.remove('armed'); b.textContent = 'Zz'; }, m * 60e3);
 };
 
 /* keep the screen on while playing, so the text stays visible */
@@ -329,10 +419,13 @@ async function wake(on) {
 }
 
 audio.addEventListener('play', () => {
+  if (book && audio.src) logEvent('play', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
   $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause');
   cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); wake(true);
 });
+audio.addEventListener('ended', () => logEvent('ended', audio.currentTime));
 audio.addEventListener('pause', () => {
+  if (cause !== 'close' && book && audio.src && !audio.ended) logEvent('pause', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
   $('play').classList.remove('playing'); $('play').setAttribute('aria-label', 'Play');
   cancelAnimationFrame(raf); savePos(); wake(false);
 });
@@ -352,18 +445,18 @@ window.addEventListener('pagehide', savePos);
 
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler('play', () => audio.play());
-  ms.setActionHandler('pause', () => audio.pause());
-  ms.setActionHandler('seekbackward', () => skip(-15));
-  ms.setActionHandler('seekforward', () => skip(15));
-  try { ms.setActionHandler('seekto', d => { audio.currentTime = d.seekTime; sync(true); }); } catch {}
+  ms.setActionHandler('play', () => doPlay('lock screen / headset'));
+  ms.setActionHandler('pause', () => doPause('lock screen / headset'));
+  ms.setActionHandler('seekbackward', () => skip(-15, 'remote'));
+  ms.setActionHandler('seekforward', () => skip(15, 'remote'));
+  try { ms.setActionHandler('seekto', d => seekTo(d.seekTime, 'remote')); } catch {}
 }
 
 document.addEventListener('keydown', e => {
   if (!book || e.target.tagName === 'INPUT') return;
   if (e.key === ' ') { e.preventDefault(); $('play').click(); }
-  else if (e.key === 'ArrowLeft') skip(-5);
-  else if (e.key === 'ArrowRight') skip(5);
+  else if (e.key === 'ArrowLeft') skip(-5, 'key');
+  else if (e.key === 'ArrowRight') skip(5, 'key');
 });
 
 /* ---------- routing ---------- */

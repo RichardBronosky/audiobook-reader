@@ -46,6 +46,9 @@
       <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <h1 id="title"></h1>
+    <button id="hist" class="icon" aria-label="Listening history" title="Listening history">
+      <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
+    </button>
     <button id="attach" class="icon" aria-label="Add or replace transcript" title="Add or replace transcript">
       <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6"/></svg>
     </button>
@@ -56,6 +59,18 @@
   <article id="text" lang="en"></article>
 
   <button id="follow" class="pill" hidden>Jump to current line</button>
+  <button id="undo" class="pill undo" hidden></button>
+
+  <div id="history" class="sheet-bg" hidden>
+    <div class="sheet" role="dialog" aria-label="Listening history">
+      <div class="sheet-head">
+        <h2>Listening history</h2>
+        <button id="hist-close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="hist-empty" class="hint">Nothing yet. Plays, pauses, skips and jumps will show up here.</p>
+      <ul id="hist-list"></ul>
+    </div>
+  </div>
 
   <footer class="player">
     <div class="seek">

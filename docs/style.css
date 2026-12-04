@@ -108,3 +108,25 @@ code { font-size: .9em; }
 .notr { font: 16px/1.5 system-ui, sans-serif; max-width: 24rem; margin: 15vh auto 0; text-align: center; }
 .notr p { color: var(--muted) !important; }
 .notr .primary { margin: 8px 0 12px; }
+
+/* Undo toast sits above the follow pill */
+.pill.undo { bottom: calc(200px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg); }
+
+/* History sheet */
+.sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  width: 100%; max-width: 40rem; max-height: 80vh; max-height: 80dvh; overflow-y: auto;
+  background: var(--panel); border-radius: 16px 16px 0 0;
+  padding: 0 16px max(16px, env(safe-area-inset-bottom));
+}
+.sheet-head { position: sticky; top: 0; display: flex; align-items: center; background: var(--panel); padding: 8px 0; }
+.sheet-head h2 { flex: 1; margin: 0; font-size: 17px; }
+#hist-list { list-style: none; margin: 0; padding: 0; }
+#hist-list li { padding: 12px 0; border-top: 1px solid var(--line); }
+.hrow { display: flex; justify-content: space-between; gap: 8px; }
+.hrow .what { font-weight: 600; }
+.hrow .when, #hist-list .pos { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#hist-list .snip { font: italic 15px/1.4 "Literata", "Noto Serif", Georgia, serif; color: var(--muted); margin: 4px 0; }
+#hist-list .go { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.hgo { padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #1a140b; font-size: 14px; font-weight: 600; }
+.hgo.alt { background: none; border: 1px solid var(--line); color: var(--ink); font-weight: 500; }
