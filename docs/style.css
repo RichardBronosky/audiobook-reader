@@ -174,10 +174,8 @@ code { font-size: .9em; }
 .pill { white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
 
 /* Highlights */
-/* marker look: fill the word and the space after it, so a highlight reads as one stroke */
-#text span.mark { background: var(--mark); box-shadow: .3em 0 0 var(--mark); border-radius: 0; color: var(--ink); }
-#text span.mark.mark-end { box-shadow: none; }
-#text span.mark.on { background: var(--hl); }
+/* Nested marks preserve exact character boundaries inside timed words. */
+#text mark { background: var(--mark); color: var(--ink); padding: 0; }
 .pill { bottom: calc(200px + env(safe-area-inset-bottom)); }
 .pill.undo { bottom: calc(250px + env(safe-area-inset-bottom)); }
 .pill.mark { bottom: calc(146px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; background: #f5d33b; color: #1a140b; }

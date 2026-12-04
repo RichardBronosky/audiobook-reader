@@ -446,6 +446,7 @@ $('follow').onclick = () => { follow = true; $('follow').hidden = true; scrollTo
 
 // Tap a word to jump there.
 text.addEventListener('click', e => {
+  if (!window.getSelection().isCollapsed) return;
   const h = e.target.closest('h2[data-c]');
   if (h) { goChapter(+h.dataset.c); return; }
   const sp = e.target.closest('span[data-i]'); if (!sp) return;
@@ -454,7 +455,7 @@ text.addEventListener('click', e => {
 });
 
 /* ---------- highlights and print page numbers ---------- */
-// Highlights: { id, start, end (seconds of first/last word), text, page|null, at }.
+// Highlights: { id, start, end (seconds of first/last word), aOffset?, bOffset?, text, page|null, at }.
 // Page anchors: { t (seconds of a word), p (page in the reader's print edition) }, learned from
 // their answers. Both are stored by time so they survive replacing the transcript.
 const hlKey = id => 'hl:' + id, pgKey = id => 'pages:' + id;
@@ -477,13 +478,65 @@ function sentenceAround(i) {
   while (b < spans.length - 1 && b - i < 80 && !endsSentence(b)) b++;
   return [a, b];
 }
+// Character offsets within the first and last timed words (absent on older highlights).
+function passageText(a, b, aOffset = 0, bOffset = spans[b].textContent.length) {
+  return spans.slice(a, b + 1).map((sp, n) =>
+    sp.textContent.slice(n === 0 ? aOffset : 0, a + n === b ? bOffset : undefined)).join(' ');
+}
+function selectedPassage() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!text.contains(range.startContainer) || !text.contains(range.endContainer)) return null;
+  let first = null, last = null;
+  for (let i = 0; i < spans.length; i++) {
+    if (!range.intersectsNode(spans[i])) continue;
+    const walker = document.createTreeWalker(spans[i], NodeFilter.SHOW_TEXT);
+    let node, offset = 0;
+    while ((node = walker.nextNode())) {
+      for (let j = 0; j < node.length; j++) {
+        if (range.comparePoint(node, j) === 0 && range.comparePoint(node, j + 1) === 0) {
+          if (!first) first = { i, offset: offset + j };
+          last = { i, offset: offset + j + 1 };
+        }
+      }
+      offset += node.length;
+    }
+  }
+  return first ? { a: first.i, b: last.i, aOffset: first.offset, bOffset: last.offset } : null;
+}
 function applyMarks() {
-  for (const el of $('text').querySelectorAll('span.mark')) el.classList.remove('mark', 'mark-end');
+  // Merge overlapping character intervals before rendering; keep each timed word intact.
+  const intervals = new Map();
+  for (const sp of spans) {
+    if (sp.querySelector('mark')) sp.textContent = sp.textContent;
+    sp.classList.remove('mark', 'mark-end');
+  }
   if (!starts || !starts.length) return;
   for (const h of highlights) {
-    const e = wordAt(h.end + 0.01);
-    for (let i = wordAt(h.start + 0.01); i <= e; i++) spans[i].classList.add('mark');
-    spans[e].classList.add('mark-end');
+    const a = wordAt(h.start + 0.01), b = wordAt(h.end + 0.01);
+    for (let i = a; i <= b; i++) {
+      const lo = i === a ? (h.aOffset ?? 0) : 0;
+      const hi = i === b ? (h.bOffset ?? spans[i].textContent.length) : spans[i].textContent.length;
+      if (!intervals.has(i)) intervals.set(i, []);
+      intervals.get(i).push([lo, hi]);
+    }
+  }
+  for (const [i, ranges] of intervals) {
+    const sp = spans[i], value = sp.textContent, merged = [];
+    for (const [lo, hi] of ranges.sort((a, b) => a[0] - b[0])) {
+      const prev = merged[merged.length - 1];
+      if (prev && lo <= prev[1]) prev[1] = Math.max(prev[1], hi);
+      else merged.push([lo, hi]);
+    }
+    sp.textContent = '';
+    let pos = 0;
+    for (const [lo, hi] of merged) {
+      sp.append(value.slice(pos, lo));
+      const mark = document.createElement('mark');
+      mark.textContent = value.slice(lo, hi); sp.append(mark); pos = hi;
+    }
+    sp.append(value.slice(pos));
   }
 }
 // Where the story itself starts and ends (skipping credits), for the two calibration questions.
@@ -499,24 +552,28 @@ function storyBounds() {
 let pending = null;   // { a, b, id? } word range being highlighted / edited
 function startHighlight() {
   if (!starts || !starts.length) return;
+  const selected = markSelection || selectedPassage();
+  markSelection = null;
   doPause('highlight');
   const [a, b] = sentenceAround(Math.max(0, cur));
-  pending = { a, b, base: [a, b] };
+  pending = selected || { a, b };
+  pending.base = { ...pending };
+  window.getSelection().removeAllRanges();
   showCompose();
   $('hlsheet').hidden = false;
 }
 function body(html) { const el = $('hl-body'); el.innerHTML = html; return el; }
-function quote(a, b) { const q = document.createElement('blockquote'); q.className = 'hlq'; q.textContent = wordsText(a, b); return q; }
+function quote(a, b, aOffset = 0, bOffset) { const q = document.createElement('blockquote'); q.className = 'hlq'; q.textContent = passageText(a, b, aOffset, bOffset); return q; }
 function showCompose() {
   $('hl-title').textContent = 'Highlight';
   const el = body(`<div class="hlrow"><button id="hx-prev" class="hgo alt">+ sentence before</button>
       <button id="hx-next" class="hgo alt">+ sentence after</button><button id="hx-reset" class="hgo alt">Reset</button></div>
     <button id="hx-find" class="primary">Find the page in my book</button>
     <button id="hx-save" class="hgo alt wide">Save without a page number</button>`);
-  el.prepend(quote(pending.a, pending.b));
-  $('hx-prev').onclick = () => { if (pending.a > 0) { pending.a = sentenceAround(pending.a - 1)[0]; showCompose(); } };
-  $('hx-next').onclick = () => { if (pending.b < spans.length - 1) { pending.b = sentenceAround(pending.b + 1)[1]; showCompose(); } };
-  $('hx-reset').onclick = () => { [pending.a, pending.b] = pending.base; showCompose(); };
+  el.prepend(quote(pending.a, pending.b, pending.aOffset, pending.bOffset));
+  $('hx-prev').onclick = () => { if (pending.a > 0) { pending.a = sentenceAround(pending.a - 1)[0]; pending.aOffset = 0; showCompose(); } };
+  $('hx-next').onclick = () => { if (pending.b < spans.length - 1) { pending.b = sentenceAround(pending.b + 1)[1]; delete pending.bOffset; showCompose(); } };
+  $('hx-reset').onclick = () => { Object.assign(pending, { aOffset: undefined, bOffset: undefined }, pending.base); showCompose(); };
   $('hx-find').onclick = () => findPage();
   $('hx-save').onclick = () => saveHighlight(null);
 }
@@ -561,7 +618,7 @@ function askPage(srch) {
     </div>
     <label class="pgin">Or type the page <input id="ask-p" type="number" inputmode="numeric" min="1"></label>
     <button id="ask-set" class="hgo alt wide">Use this page</button>`);
-  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30)));
+  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30), pending.aOffset, pending.b <= pending.a + 30 ? pending.bOffset : undefined));
   for (const btn of el.querySelectorAll('[data-a]')) btn.onclick = () => {
     const found = srch.answer(btn.dataset.a);
     found == null ? askPage(srch) : pageFound(found);
@@ -579,7 +636,7 @@ function pageFound(p) {
   const el = body(`<p class="askp">This passage starts on <b>page ${p}</b> of your book.</p>
     <button id="pf-done" class="primary">Done</button>
     <button id="pf-mark" class="hgo alt wide">Highlight it too</button>`);
-  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30)));
+  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30), pending.aOffset, pending.b <= pending.a + 30 ? pending.bOffset : undefined));
   $('pf-done').onclick = closeHlSheet;
   $('pf-mark').onclick = () => { pending.pageOnly = false; saveHighlight(p); };
 }
@@ -596,7 +653,7 @@ function saveHighlight(page) {
   const a = pending.a, b = pending.b;
   const h = highlights.find(x => x.id === pending.id) ||
     { id: Date.now().toString(36), at: Date.now() };
-  Object.assign(h, { start: starts[a], end: starts[b], text: wordsText(a, b), page: page ?? h.page ?? null });
+  Object.assign(h, { start: starts[a], end: starts[b], text: passageText(a, b, pending.aOffset, pending.bOffset), aOffset: pending.aOffset, bOffset: pending.bOffset, page: page ?? h.page ?? null });
   if (!highlights.includes(h)) { highlights.push(h); logEvent('highlight', h.start, h.start, page ?? undefined); }
   highlights.sort((x, y) => x.start - y.start);
   saveMarks(); applyMarks(); labelPage = null; cur = -1; sync(false);
@@ -621,7 +678,7 @@ function renderHighlights() {
     li.querySelector('[data-k=go]').onclick = () => { closeHighlights(); seekTo(h.start, 'restore'); };
     li.querySelector('[data-k=page]').onclick = () => {
       const a = wordAt(h.start + 0.01), b = wordAt(h.end + 0.01);
-      pending = { a, b, base: [a, b], id: h.id };
+      pending = { a, b, aOffset: h.aOffset, bOffset: h.bOffset, base: [a, b], id: h.id };
       $('hlsheet').hidden = false; findPage();
     };
     li.querySelector('[data-k=del]').onclick = () => {
@@ -648,6 +705,9 @@ $('hl-copy').onclick = async () => {
   catch { $('hl-copy').textContent = 'Copy failed'; }
   setTimeout(() => { $('hl-copy').textContent = 'Copy all'; }, 1500);
 };
+let markSelection = null;
+// Capture before a pointer press on the button can collapse the browser selection.
+$('mark').addEventListener('pointerdown', () => { markSelection = selectedPassage(); });
 $('mark').onclick = startHighlight;
 $('findpg').onclick = findCurrentPage;
 $('pg-now').onclick = findCurrentPage;

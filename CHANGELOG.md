@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix: Highlight preserves selected text and exact character boundaries instead of replacing
+  the selection with the current sentence. Selecting text no longer starts word-tap playback.
+
 - Chapters. Detected automatically from the transcript: opening and closing credits,
   spoken headings ("Chapter Seven", "Prologue"…), or estimated sections at long pauses
   when the book has no headings. Shown as headings in the text, the current chapter under

@@ -187,7 +187,9 @@ Without the setup it takes about 5 questions at first, falling to 1–2 as it le
 
 The header shows the estimated page of what's playing (*p. ≈53*) once page numbers are set
 up. **Copy all** in the highlights list copies them as text with pages and times. Creating a
-highlight is logged in History.
+highlight is logged in History. To mark an exact passage, select its text before tapping
+**Highlight**. The preview and saved mark preserve the selected characters, even inside a
+word. Without a selection, Highlight starts with the current sentence.
 
 ### Listening history
 

@@ -1,0 +1,21 @@
+<article id="text"><p><span>Beginning</span> <span>middle</span> <span>ending.</span></p></article><pre id="result"></pre><script>
+const text=document.getElementById('text'), spans=[...text.querySelectorAll('span')], starts=[0,1,2];
+const $=id=>document.getElementById(id); const wordAt=t=>Math.min(2,Math.floor(t)); let highlights=[];
+/* HIGHLIGHT_FUNCTIONS */
+try {
+const assert=(v,m)=>{if(!v)throw Error(m)};
+function select(a,ao,b,bo,back=false){const s=window.getSelection();s.removeAllRanges();s.setBaseAndExtent(spans[back?b:a].firstChild,back?bo:ao,spans[back?a:b].firstChild,back?ao:bo);return selectedPassage()}
+let p=select(0,3,2,3);assert(p.a===0&&p.b===2&&p.aOffset===3&&p.bOffset===3,'partial range');
+assert(passageText(p.a,p.b,p.aOffset,p.bOffset)==='inning middle end','quote');
+p=select(0,3,2,3,true);assert(p.aOffset===3&&p.bOffset===3,'backward');
+p=select(0,0,1,0);assert(p.a===0&&p.b===0&&p.bOffset===9,'exclusive end');
+highlights=[{start:0,end:2,aOffset:3,bOffset:3}];applyMarks();
+assert(spans.map(s=>s.querySelector('mark').textContent).join(' ')==='inning middle end','paint');
+assert(spans[0].textContent==='Beginning','word preserved');
+let r=document.createRange();r.setStart(spans[0].querySelector('mark').firstChild,1);r.setEnd(spans[2].querySelector('mark').firstChild,2);window.getSelection().removeAllRanges();window.getSelection().addRange(r);
+p=selectedPassage();assert(p.aOffset===4&&p.bOffset===2,'selection over existing marks');
+highlights.push({start:0,end:0,aOffset:0,bOffset:5});applyMarks();assert(spans[0].querySelectorAll('mark').length===1&&spans[0].querySelector('mark').textContent==='Beginning','overlap merge');
+highlights=[{start:0,end:2}];applyMarks();assert(spans[2].querySelector('mark').textContent==='ending.','legacy');
+document.getElementById('result').textContent='PASS: partial, backward, exclusive end, exact paint, reselection, overlap, legacy';
+}catch(e){document.getElementById('result').textContent='FAIL: '+e.stack}
+</script>
