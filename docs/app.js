@@ -90,7 +90,14 @@ async function showLibrary() {
       <div class="prog"><i></i></div></button>
       <button class="icon del" aria-label="Remove book"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>`;
     li.querySelector('.name').textContent = b.title;
-    li.querySelector('.meta').textContent = b.duration ? `${fmt(pos)} of ${fmt(b.duration)}` : '';
+    li.querySelector('.meta').textContent = (b.duration ? `${fmt(pos)} of ${fmt(b.duration)}` : '') +
+      (b.transcript ? '' : ' · no transcript');
+    if (!b.transcript) {
+      const add = document.createElement('button');
+      add.className = 'addtr'; add.textContent = 'Add transcript';
+      add.onclick = () => pickTranscript(b.id);
+      li.querySelector('.open').after(add);
+    }
     li.querySelector('.prog i').style.width = b.duration ? (100 * pos / b.duration).toFixed(1) + '%' : '0';
     li.querySelector('.open').onclick = () => { location.hash = b.id; };
     li.querySelector('.del').onclick = async () => {
@@ -110,12 +117,12 @@ $('add').onsubmit = async e => {
   const fa = $('f-audio').files[0], ft = $('f-text').files[0];
   const st = $('add-status'), btn = e.submitter || $('add').querySelector('button');
   try {
-    btn.disabled = true; st.textContent = 'Reading transcript…';
-    const tr = parseTranscript(ft.name, await ft.text());
-    if (!tr.segments.length) throw new Error('No timed text found in the transcript file.');
+    btn.disabled = true;
+    let tr = null;
+    if (ft) { st.textContent = 'Reading transcript…'; tr = await readTranscript(ft); }
     st.textContent = 'Checking audio…';
     const duration = await probeDuration(fa);
-    const title = $('f-title').value.trim() || tr.title || fa.name.replace(/\.[^.]+$/, '');
+    const title = $('f-title').value.trim() || (tr && tr.title) || fa.name.replace(/\.[^.]+$/, '');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     st.textContent = 'Saving to this device…';
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -126,6 +133,25 @@ $('add').onsubmit = async e => {
     st.textContent = 'Could not add book: ' + err.message;
   } finally { btn.disabled = false; }
 };
+async function readTranscript(file) {
+  const tr = parseTranscript(file.name, await file.text());
+  if (!tr.segments.length) throw new Error('No timed text found in the transcript file.');
+  return tr;
+}
+
+// Add or replace the transcript of a stored book, from the library or the reader.
+let attachTo = null;
+function pickTranscript(id) { attachTo = id; $('f-attach').value = ''; $('f-attach').click(); }
+$('f-attach').onchange = async () => {
+  const f = $('f-attach').files[0], id = attachTo; if (!f || !id) return;
+  try {
+    const tr = await readTranscript(f);
+    const b = await getBook(id); b.transcript = tr; await putBook(b);
+    if (book && book.id === id) { book.transcript = tr; render(tr); cur = -1; follow = true; $('follow').hidden = true; sync(true); }
+    else showLibrary();
+  } catch (err) { alert('Could not read that transcript: ' + err.message); }
+};
+
 function probeDuration(blob) {
   return new Promise((res, rej) => {
     const a = new Audio(), url = URL.createObjectURL(blob);
@@ -173,6 +199,16 @@ const PARA_GAP = 1.4, PARA_MAX_WORDS = 160;
 function render(tr) {
   const box = $('text'); box.textContent = '';
   const startList = []; spans = []; paraOf = []; paras = [];
+  box.style.setProperty('--fs', (prefs.fs || 21) + 'px');
+  if (!tr) {
+    starts = new Float64Array(0);
+    box.innerHTML = `<div class="notr"><p>No transcript for this book yet. The audio plays without one.</p>
+      <button class="primary">Add transcript</button>
+      <p class="hint small">Use a .json from <code>tools/transcribe.py</code> (word-by-word highlighting)
+      or any .vtt / .srt subtitle file (line-by-line).</p></div>`;
+    box.querySelector('button').onclick = () => pickTranscript(book.id);
+    return;
+  }
   let p = null, prevEnd = -Infinity, count = 0;
   const frag = document.createDocumentFragment();
   for (const seg of tr.segments) {
@@ -262,6 +298,7 @@ const setFs = d => { prefs.fs = Math.min(36, Math.max(14, (prefs.fs || 21) + d))
   text.style.setProperty('--fs', prefs.fs + 'px'); requestAnimationFrame(() => scrollToCur(false)); };
 $('smaller').onclick = () => setFs(-2);
 $('bigger').onclick = () => setFs(2);
+$('attach').onclick = () => book && pickTranscript(book.id);
 $('back').onclick = () => { location.hash = ''; };
 
 const scrub = $('scrub');

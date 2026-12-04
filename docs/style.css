@@ -102,3 +102,9 @@ code { font-size: .9em; }
 #play .i-pause, #play.playing .i-play { display: none; }
 #play.playing .i-pause { display: block; }
 #sleep.armed { color: var(--accent); }
+
+/* Books without a transcript */
+#books .addtr { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.notr { font: 16px/1.5 system-ui, sans-serif; max-width: 24rem; margin: 15vh auto 0; text-align: center; }
+.notr p { color: var(--muted) !important; }
+.notr .primary { margin: 8px 0 12px; }

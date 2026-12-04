@@ -29,7 +29,10 @@ To shrink the audio for a phone (speech sounds fine at 32 kbps mono Opus):
 ffmpeg -i "Book.m4b" -vn -ac 1 -c:a libopus -b:a 32k -application voip media/book.webm
 ```
 
-Then copy both files to the phone, open the site, and add them under **Add a book**.
+Then copy the files to the phone, open the site, and add them under **Add a book**.
+The transcript is optional: a book can be added with audio only and its transcript
+attached later, either with **Add transcript** in the library or with the page-plus icon
+in the reader (which also replaces an existing transcript).
 
 ## Using the player
 

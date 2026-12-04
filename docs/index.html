@@ -18,7 +18,7 @@
   </header>
   <main class="lib">
     <ul id="books"></ul>
-    <p id="empty" class="hint" hidden>No books yet. Add an audio file and its transcript below.
+    <p id="empty" class="hint" hidden>No books yet. Add an audio file below (a transcript is optional and can be added later).
       Both stay on this device; nothing is uploaded.</p>
 
     <form id="add" class="card">
@@ -26,8 +26,8 @@
       <label>Audio file
         <input type="file" id="f-audio" required>
       </label>
-      <label>Transcript (.json from <code>tools/transcribe.py</code>, or .vtt / .srt)
-        <input type="file" id="f-text" required>
+      <label>Transcript, optional (.json from <code>tools/transcribe.py</code>, or .vtt / .srt)
+        <input type="file" id="f-text">
       </label>
       <label>Title
         <input type="text" id="f-title" placeholder="Taken from the file if left blank">
@@ -46,6 +46,9 @@
       <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <h1 id="title"></h1>
+    <button id="attach" class="icon" aria-label="Add or replace transcript" title="Add or replace transcript">
+      <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6"/></svg>
+    </button>
     <button id="smaller" class="icon txt" aria-label="Smaller text">A−</button>
     <button id="bigger" class="icon txt" aria-label="Larger text">A+</button>
   </header>
@@ -78,6 +81,7 @@
   <audio id="audio" preload="auto"></audio>
 </section>
 
+<input type="file" id="f-attach" hidden>
 <script src="app.js"></script>
 </body>
 </html>
