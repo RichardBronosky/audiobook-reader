@@ -204,16 +204,57 @@ function clock(ms) {
   const tm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   return today ? tm : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + tm;
 }
+// Human-readable span of wall-clock time: "45s", "12m 30s", "3h 12m", "2d 4h".
+function span(ms) {
+  const x = Math.max(0, Math.round(ms / 1000));
+  if (x < 60) return x + 's';
+  if (x < 3600) return `${Math.floor(x / 60)}m ${x % 60}s`;
+  if (x < 86400) return `${Math.floor(x / 3600)}h ${Math.floor(x / 60) % 60}m`;
+  return `${Math.floor(x / 86400)}d ${Math.floor(x / 3600) % 24}h`;
+}
+const STOPS = new Set(['pause', 'close', 'ended']);
+// Walk the log in time order, pairing each play with the stop that ended it.
+// Plays get "since last listened"; stops get "listened for" (wall time and audio covered).
+function annotate(h) {
+  let playAt = null, playPos = 0, lastStop = null;
+  for (const e of h) {
+    if (e.k === 'play' && playAt === null) {
+      e.since = lastStop === null ? -1 : e.at - lastStop;
+      playAt = e.at; playPos = e.from;
+    } else if (playAt !== null && (STOPS.has(e.k) || (e.k === 'sleep' && !e.x))) {
+      e.length = e.at - playAt; e.audioFrom = playPos;
+      playAt = null; lastStop = e.at;
+    } else if (e.k === 'open' && playAt !== null) {
+      playAt = null;              // app was killed mid-play; that session's end is unknown
+    }
+  }
+  return playAt;                  // non-null: a session is in progress now
+}
 function renderHistory() {
   const ul = $('hist-list'); ul.textContent = '';
   const h = book ? loadHist(book.id) : [];
   $('hist-empty').hidden = h.length > 0;
+  const nowFrom = annotate(h);
+  if (nowFrom !== null && !audio.paused) {
+    const li = document.createElement('li'); li.className = 'live';
+    li.innerHTML = '<div class="hrow"><span class="what">Playing now</span></div><div class="dur"></div>';
+    li.querySelector('.dur').textContent = `▶ ${span(Date.now() - nowFrom)} so far`;
+    ul.append(li);
+  }
   for (let n = h.length - 1; n >= 0; n--) {
     const e = h[n], li = document.createElement('li');
     li.innerHTML = `<div class="hrow"><span class="what"></span><span class="when"></span></div>
-      <div class="pos"></div><div class="snip"></div><div class="go"></div>`;
+      <div class="dur" hidden></div><div class="pos"></div><div class="snip"></div><div class="go"></div>`;
     li.querySelector('.what').textContent = describe(e);
     li.querySelector('.when').textContent = clock(e.at);
+    const d = li.querySelector('.dur');
+    if (e.since !== undefined) {
+      d.hidden = false; d.className = 'dur gap';
+      d.textContent = e.since < 0 ? '⏱ First listen' : `⏱ ${span(e.since)} since you last listened`;
+    } else if (e.length !== undefined) {
+      d.hidden = false;
+      d.textContent = `▶ Listened for ${span(e.length)}  ·  ${fmt(e.audioFrom)} → ${fmt(e.from)}`;
+    }
     li.querySelector('.pos').textContent = isJump(e) ? `${fmt(e.from)} → ${fmt(e.to)}` : `at ${fmt(e.from)}`;
     li.querySelector('.snip').textContent = snippet(e.from);
     const go = li.querySelector('.go');
@@ -282,8 +323,9 @@ function closeBook() {
   book = null; objUrl = null; cur = -1; $('text').textContent = '';
 }
 
-// Paragraph breaks: a long pause in the narration, or a very long run of text.
-const PARA_GAP = 1.4, PARA_MAX_WORDS = 160;
+// Paragraph breaks: a pause of over a second after a sentence (tuned on Whisper word timings),
+// or a very long run of text.
+const PARA_GAP = 1.0, PARA_MAX_WORDS = 150;
 function render(tr) {
   const box = $('text'); box.textContent = '';
   const startList = []; spans = []; paraOf = []; paras = [];
@@ -297,22 +339,19 @@ function render(tr) {
     box.querySelector('button').onclick = () => pickTranscript(book.id);
     return;
   }
-  let p = null, prevEnd = -Infinity, count = 0;
+  let p = null, prevEnd = -Infinity, prevWord = '', count = 0;
   const frag = document.createDocumentFragment();
   for (const seg of tr.segments) {
-    const first = seg.words[0] ? seg.words[0][0] : seg.start;
-    const prevText = p && p.lastChild ? p.lastChild.textContent : '';
-    const sentenceEnd = /[.!?"”’]$/.test(prevText.trim());
-    if (!p || (first - prevEnd > PARA_GAP && sentenceEnd) || (count > PARA_MAX_WORDS && sentenceEnd)) {
-      p = document.createElement('p'); frag.append(p); paras.push(p); count = 0;
-    }
     for (const [s, e, w] of seg.words) {
       const t = w.trim(); if (!t) continue;
-      if (p.lastChild) p.append(' ');
+      const sentenceEnd = /[.!?"”’]$/.test(prevWord);
+      if (!p || (sentenceEnd && (s - prevEnd > PARA_GAP || count > PARA_MAX_WORDS))) {
+        p = document.createElement('p'); frag.append(p); paras.push(p); count = 0;
+      } else p.append(' ');
       const sp = document.createElement('span');
       sp.textContent = t; sp.dataset.i = spans.length;
       p.append(sp); spans.push(sp); startList.push(s); paraOf.push(paras.length - 1);
-      prevEnd = e; count++;
+      prevEnd = e; prevWord = t; count++;
     }
   }
   box.append(frag);

@@ -42,6 +42,8 @@ in the reader (which also replaces an existing transcript).
 - **History** (clock icon): every play, pause, skip, tap, slider drag, lock-screen/headset
   seek, speed change and sleep-timer event is logged per book with wall-clock time,
   from → to positions and a few words of text, and each entry has "Back to" / "Go to" buttons.
+  Each play shows how long it had been since you last listened, and each pause/stop shows
+  how long that session lasted and the stretch of the book it covered.
   Any jump of 20 s or more also shows an **Undo jump** button for 8 seconds.
 - Position is saved per book. Lock-screen and headset controls work via Media Session.
 - The screen stays on while playing (Wake Lock).
