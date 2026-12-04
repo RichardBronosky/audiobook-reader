@@ -38,6 +38,8 @@ function parseTranscript(name, raw) {
     const segs = Array.isArray(j) ? j : j.segments;
     return {
       title: j.title,
+      chapters: Array.isArray(j.chapters) && j.chapters.length ? j.chapters : undefined,
+      chaptersSource: j.chaptersSource,
       segments: segs.map(s => ({
         start: s.start, end: s.end,
         words: s.words && s.words.length ? s.words.map(w => Array.isArray(w) ? w : [w.start, w.end, w.word])
@@ -69,6 +71,22 @@ function spread(start, end, text) {
   return words.map(w => { const d = (end - start) * (w.length + 1) / total; const r = [t, t + d, w]; t += d; return r; });
 }
 
+/* ---------- chapters ---------- */
+// Use the transcript's chapters if it has them, otherwise detect them (docs/chapters.js)
+// and keep the result on the transcript. Returns true if it changed anything.
+function ensureChapters(tr, duration) {
+  if (!tr || (tr.chapters && tr.chapters.length)) return false;
+  tr.chapters = Chapters.detect(tr, duration);
+  tr.chaptersSource = 'detected';
+  return true;
+}
+// Index of the chapter playing at time t (-1 if none).
+function chapterIndex(chs, t) {
+  let ans = -1;
+  if (chs) for (let n = 0; n < chs.length && chs[n].start <= t + 0.05; n++) ans = n;
+  return ans;
+}
+
 /* ---------- library view ---------- */
 const fmt = s => {
   s = Math.max(0, Math.floor(s || 0));
@@ -90,8 +108,9 @@ async function showLibrary() {
       <div class="prog"><i></i></div></button>
       <button class="icon del" aria-label="Remove book"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>`;
     li.querySelector('.name').textContent = b.title;
-    li.querySelector('.meta').textContent = (b.duration ? `${fmt(pos)} of ${fmt(b.duration)}` : '') +
-      (b.transcript ? '' : ' · no transcript');
+    const chs = b.transcript && b.transcript.chapters, cn = chapterIndex(chs, pos);
+    li.querySelector('.meta').textContent = (cn >= 0 ? chs[cn].title + ' · ' : '') +
+      (b.duration ? `${fmt(pos)} of ${fmt(b.duration)}` : '') + (b.transcript ? '' : ' · no transcript');
     if (!b.transcript) {
       const add = document.createElement('button');
       add.className = 'addtr'; add.textContent = 'Add transcript';
@@ -122,6 +141,7 @@ $('add').onsubmit = async e => {
     if (ft) { st.textContent = 'Reading transcript…'; tr = await readTranscript(ft); }
     st.textContent = 'Checking audio…';
     const duration = await probeDuration(fa);
+    ensureChapters(tr, duration);
     const title = $('f-title').value.trim() || (tr && tr.title) || fa.name.replace(/\.[^.]+$/, '');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     st.textContent = 'Saving to this device…';
@@ -146,7 +166,7 @@ $('f-attach').onchange = async () => {
   const f = $('f-attach').files[0], id = attachTo; if (!f || !id) return;
   try {
     const tr = await readTranscript(f);
-    const b = await getBook(id); b.transcript = tr; await putBook(b);
+    const b = await getBook(id); ensureChapters(tr, b.duration); b.transcript = tr; await putBook(b);
     if (book && book.id === id) { logEvent('transcript', audio.currentTime); book.transcript = tr; render(tr); cur = -1; follow = true; $('follow').hidden = true; sync(true); }
     else showLibrary();
   } catch (err) { alert('Could not read that transcript: ' + err.message); }
@@ -182,7 +202,7 @@ const LABELS = {
   open: 'Opened book', close: 'Closed book', play: 'Played', pause: 'Paused', ended: 'Reached the end',
   skip: 'Skipped', tap: 'Tapped a word', scrub: 'Dragged the slider', remote: 'Seek from lock screen / headset',
   key: 'Keyboard skip', restore: 'Went back via history', undo: 'Undid a jump', speed: 'Speed', sleep: 'Sleep timer',
-  transcript: 'Transcript added',
+  transcript: 'Transcript added', chapter: 'Jumped to chapter',
 };
 function describe(e) {
   let l = LABELS[e.k] || e.k;
@@ -190,6 +210,7 @@ function describe(e) {
   if (e.k === 'speed') l += ` ${e.x}×`;
   if (e.k === 'sleep') l += e.x ? ` set for ${e.x} min` : ' fired, paused';
   if ((e.k === 'play' || e.k === 'pause') && e.x) l += ` (${e.x})`;
+  if (e.k === 'chapter' && e.x) l += `: ${e.x}`;
   return l;
 }
 const isJump = e => Math.abs(e.to - e.from) >= 1;
@@ -197,7 +218,7 @@ const isJump = e => Math.abs(e.to - e.from) >= 1;
 function snippet(t) {
   if (!starts || !starts.length) return '';
   const i = wordAt(t);
-  return spans.slice(i, i + 9).map(s => s.textContent).join(' ') + '…';
+  return spans.slice(i, i + 9).map(s => s.textContent).join(' ').replace(/[\s.,;:!?]+$/, '') + '…';
 }
 function clock(ms) {
   const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
@@ -255,7 +276,9 @@ function renderHistory() {
       d.hidden = false;
       d.textContent = `▶ Listened for ${span(e.length)}  ·  ${fmt(e.audioFrom)} → ${fmt(e.from)}`;
     }
-    li.querySelector('.pos').textContent = isJump(e) ? `${fmt(e.from)} → ${fmt(e.to)}` : `at ${fmt(e.from)}`;
+    const cn = chapterIndex(chapters, e.from);
+    li.querySelector('.pos').textContent = (isJump(e) ? `${fmt(e.from)} → ${fmt(e.to)}` : `at ${fmt(e.from)}`) +
+      (cn >= 0 ? ` · ${chapters[cn].title}` : '');
     li.querySelector('.snip').textContent = snippet(e.from);
     const go = li.querySelector('.go');
     const btn = (label, t, cls) => { const b = document.createElement('button'); b.textContent = label; b.className = cls;
@@ -270,11 +293,11 @@ function closeHistory() { $('history').hidden = true; }
 
 // All position changes go through here so they are logged, and big jumps offer Undo.
 let undoTimer = 0;
-function seekTo(t, kind) {
+function seekTo(t, kind, x) {
   if (!audio.duration) return;
   const from = audio.currentTime, to = Math.min(Math.max(0, t), audio.duration);
   audio.currentTime = to;
-  logEvent(kind, from, to);
+  logEvent(kind, from, to, x);
   follow = true; $('follow').hidden = true; sync(true); updateTime();
   if (kind !== 'undo' && Math.abs(to - from) >= 20) offerUndo(from);
 }
@@ -292,11 +315,13 @@ const doPause = c => { cause = c; audio.pause(); };
 
 /* ---------- reader ---------- */
 let book = null, starts = null, spans = [], paraOf = [], paras = [], cur = -1, follow = true, raf = 0, objUrl = null;
+let chapters = [], curChap = -2;
 
 async function openBook(id) {
   const b = await getBook(id);
   if (!b) { location.hash = ''; return; }
   closeBook();
+  ensureChapters(b.transcript, b.duration);   // books added before chapters existed
   book = b; b.opened = Date.now(); putBook(b);
   $('library').hidden = true; $('reader').hidden = false;
   $('title').textContent = document.title = b.title;
@@ -307,7 +332,7 @@ async function openBook(id) {
   $('speed').textContent = (prefs.rate || 1) + '×';
   const pos = +localStorage.getItem(posKey(id)) || 0;
   audio.addEventListener('loadedmetadata', () => {
-    audio.currentTime = pos; $('dur').textContent = fmt(audio.duration);
+    audio.currentTime = pos; $('dur').textContent = fmt(audio.duration); drawChapterUI();
     logEvent('open', pos);
     sync(true);
   }, { once: true });
@@ -320,7 +345,7 @@ function closeBook() {
   if (!book) return;
   savePos(); logEvent('close', audio.currentTime); cause = 'close'; audio.pause(); audio.removeAttribute('src'); audio.load();
   if (objUrl) URL.revokeObjectURL(objUrl);
-  book = null; objUrl = null; cur = -1; $('text').textContent = '';
+  book = null; objUrl = null; cur = -1; curChap = -2; chapters = []; $('text').textContent = '';
 }
 
 // Paragraph breaks: a pause of over a second after a sentence (tuned on Whisper word timings),
@@ -330,6 +355,8 @@ function render(tr) {
   const box = $('text'); box.textContent = '';
   const startList = []; spans = []; paraOf = []; paras = [];
   box.style.setProperty('--fs', (prefs.fs || 21) + 'px');
+  chapters = (tr && tr.chapters) || []; curChap = -2;
+  drawChapterUI();
   if (!tr) {
     starts = new Float64Array(0);
     box.innerHTML = `<div class="notr"><p>No transcript for this book yet. The audio plays without one.</p>
@@ -339,13 +366,19 @@ function render(tr) {
     box.querySelector('button').onclick = () => pickTranscript(book.id);
     return;
   }
-  let p = null, prevEnd = -Infinity, prevWord = '', count = 0;
+  let p = null, prevEnd = -Infinity, prevWord = '', count = 0, nextCh = 0;
   const frag = document.createDocumentFragment();
   for (const seg of tr.segments) {
     for (const [s, e, w] of seg.words) {
       const t = w.trim(); if (!t) continue;
       const sentenceEnd = /[.!?"”’]$/.test(prevWord);
-      if (!p || (sentenceEnd && (s - prevEnd > PARA_GAP || count > PARA_MAX_WORDS))) {
+      let newChapter = false;
+      while (nextCh < chapters.length && s >= chapters[nextCh].start - 0.05) {
+        const c = chapters[nextCh], h = document.createElement('h2');
+        h.className = 'ch ' + (c.kind || ''); h.textContent = c.title; h.dataset.c = nextCh;
+        frag.append(h); nextCh++; newChapter = true;
+      }
+      if (!p || newChapter || (sentenceEnd && (s - prevEnd > PARA_GAP || count > PARA_MAX_WORDS))) {
         p = document.createElement('p'); frag.append(p); paras.push(p); count = 0;
       } else p.append(' ');
       const sp = document.createElement('span');
@@ -368,6 +401,7 @@ function wordAt(t) {
 }
 
 function sync(jump) {
+  updateChapter();
   if (!book || !starts || !starts.length) return;
   const i = wordAt(audio.currentTime);
   if (i !== cur) {
@@ -404,10 +438,73 @@ $('follow').onclick = () => { follow = true; $('follow').hidden = true; scrollTo
 
 // Tap a word to jump there.
 text.addEventListener('click', e => {
+  const h = e.target.closest('h2[data-c]');
+  if (h) { goChapter(+h.dataset.c); return; }
   const sp = e.target.closest('span[data-i]'); if (!sp) return;
   seekTo(starts[+sp.dataset.i] + 0.01, 'tap');
   if (audio.paused) doPlay('tap');
 });
+
+/* ---------- chapter navigation ---------- */
+function drawChapterUI() {
+  const has = chapters.length > 0;
+  $('chap-now').hidden = !has; $('prevch').hidden = !has; $('nextch').hidden = !has;
+  const ticks = $('ticks'); ticks.textContent = '';
+  const d = (book && book.duration) || audio.duration;
+  if (has && d) for (const c of chapters.slice(1)) {
+    const i = document.createElement('i'); i.style.left = (100 * c.start / d) + '%'; ticks.append(i);
+  }
+}
+function updateChapter() {
+  const n = chapterIndex(chapters, audio.currentTime);
+  if (n === curChap) return;
+  curChap = n;
+  $('chap-now').textContent = n >= 0 ? `${chapters[n].title} · ${n + 1} of ${chapters.length}` : '';
+  if (!$('chapters').hidden) renderChapters();
+}
+function goChapter(n) {
+  if (n < 0 || n >= chapters.length) return;
+  seekTo(chapters[n].start, 'chapter', chapters[n].title);
+}
+// Previous: restart this chapter, or go to the one before if we are within 3 s of its start.
+function prevChapter() {
+  const n = chapterIndex(chapters, audio.currentTime);
+  goChapter(n > 0 && audio.currentTime - chapters[n].start < 3 ? n - 1 : Math.max(0, n));
+}
+function nextChapter() { goChapter(chapterIndex(chapters, audio.currentTime) + 1); }
+
+function renderChapters() {
+  const ul = $('chap-list'); ul.textContent = '';
+  const d = audio.duration || (book && book.duration) || 0, now = chapterIndex(chapters, audio.currentTime);
+  const src = book && book.transcript && book.transcript.chaptersSource;
+  $('chap-note').textContent = chapters.some(c => c.kind === 'pause')
+    ? 'This recording has no chapter markers or spoken headings, so sections were estimated from long pauses in the narration.'
+    : src === 'detected' ? 'Detected from the transcript.' : src === 'metadata' ? 'From the audio file\'s chapter markers.' : '';
+  chapters.forEach((c, n) => {
+    const end = n + 1 < chapters.length ? chapters[n + 1].start : d;
+    const li = document.createElement('li'); if (n === now) li.className = 'now';
+    li.innerHTML = `<button><span class="hrow"><span class="what"></span><span class="when"></span></span>
+      <span class="snip"></span><span class="cbar"><i></i></span></button>`;
+    li.querySelector('.what').textContent = c.title;
+    li.querySelector('.when').textContent = `${fmt(c.start)} · ${span((end - c.start) * 1000)}`;
+    li.querySelector('.snip').textContent = c.preview || (starts && starts.length ? snippet(c.start + 0.1) : '');
+    const prog = n < now ? 1 : n > now ? 0 : (audio.currentTime - c.start) / Math.max(1, end - c.start);
+    li.querySelector('.cbar i').style.width = (100 * Math.min(1, prog)).toFixed(1) + '%';
+    li.querySelector('button').onclick = () => { goChapter(n); closeChapters(); };
+    ul.append(li);
+  });
+}
+function openChapters() {
+  if (!chapters.length) return;
+  renderChapters(); $('chapters').hidden = false;
+  const now = $('chap-list').querySelector('.now'); if (now) now.scrollIntoView({ block: 'center' });
+}
+function closeChapters() { $('chapters').hidden = true; }
+$('chap-now').onclick = openChapters;
+$('chap-close').onclick = closeChapters;
+$('chapters').addEventListener('click', e => { if (e.target.id === 'chapters') closeChapters(); });
+$('prevch').onclick = prevChapter;
+$('nextch').onclick = nextChapter;
 
 /* ---------- player controls ---------- */
 const skip = (d, kind = 'skip') => seekTo(audio.currentTime + d, kind);
@@ -489,6 +586,9 @@ if ('mediaSession' in navigator) {
   ms.setActionHandler('seekbackward', () => skip(-15, 'remote'));
   ms.setActionHandler('seekforward', () => skip(15, 'remote'));
   try { ms.setActionHandler('seekto', d => seekTo(d.seekTime, 'remote')); } catch {}
+  // Headset double/triple press and the notification's next/previous buttons move by chapter.
+  try { ms.setActionHandler('previoustrack', () => chapters.length ? prevChapter() : skip(-15, 'remote')); } catch {}
+  try { ms.setActionHandler('nexttrack', () => chapters.length ? nextChapter() : skip(15, 'remote')); } catch {}
 }
 
 document.addEventListener('keydown', e => {

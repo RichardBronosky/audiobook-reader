@@ -47,7 +47,10 @@
     <button id="back" class="icon" aria-label="Library">
       <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
-    <h1 id="title"></h1>
+    <div class="ttl">
+      <h1 id="title"></h1>
+      <button id="chap-now" hidden aria-label="Chapters"></button>
+    </div>
     <button id="hist" class="icon" aria-label="Listening history" title="Listening history">
       <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
     </button>
@@ -63,6 +66,17 @@
   <button id="follow" class="pill" hidden>Jump to current line</button>
   <button id="undo" class="pill undo" hidden></button>
 
+  <div id="chapters" class="sheet-bg" hidden>
+    <div class="sheet" role="dialog" aria-label="Chapters">
+      <div class="sheet-head">
+        <h2>Chapters</h2>
+        <button id="chap-close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="chap-note" class="hint small"></p>
+      <ul id="chap-list"></ul>
+    </div>
+  </div>
+
   <div id="history" class="sheet-bg" hidden>
     <div class="sheet" role="dialog" aria-label="Listening history">
       <div class="sheet-head">
@@ -77,11 +91,17 @@
   <footer class="player">
     <div class="seek">
       <span id="cur">0:00</span>
-      <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Position">
+      <div class="track">
+        <div id="ticks" aria-hidden="true"></div>
+        <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Position">
+      </div>
       <span id="dur">0:00</span>
     </div>
     <div class="ctrls">
       <button id="speed" class="icon txt" aria-label="Playback speed">1×</button>
+      <button id="prevch" class="icon" aria-label="Previous chapter" hidden>
+        <svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M18 6l-9 6 9 6z" class="fill"/></svg>
+      </button>
       <button id="rew" class="icon" aria-label="Back 15 seconds">
         <svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6"/><text x="12" y="16.5" text-anchor="middle">15</text></svg>
       </button>
@@ -92,6 +112,9 @@
       <button id="fwd" class="icon" aria-label="Forward 15 seconds">
         <svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6"/><text x="12" y="16.5" text-anchor="middle">15</text></svg>
       </button>
+      <button id="nextch" class="icon" aria-label="Next chapter" hidden>
+        <svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M6 6l9 6-9 6z" class="fill"/></svg>
+      </button>
       <button id="sleep" class="icon txt" aria-label="Sleep timer">Zz</button>
     </div>
   </footer>
@@ -99,6 +122,7 @@
 </section>
 
 <input type="file" id="f-attach" hidden>
+<script src="chapters.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

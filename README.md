@@ -7,6 +7,7 @@ an app) and works on desktop browsers too.
 **Live:** https://bronosky.com/audiobook-reader/ · **Version:** 0.1.0 ([changelog](CHANGELOG.md))
 
 - Word-by-word highlighting with smooth auto-scroll; tap any word to jump there
+- Chapters: from the audio file, a list you write, or detected automatically
 - Works with audio only; add a transcript now or later
 - Full listening history with one-tap recovery from accidental skips
 - Speed control, ±15 s, sleep timer, adjustable text size, light and dark themes
@@ -60,6 +61,34 @@ Speed on a modern 8-core laptop CPU is roughly 7–8× realtime with the default
 2.5-hour book takes around 20 minutes. Progress is printed as it goes. Expect a few
 mistakes with names, foreign words and homophones.
 
+### Adding chapters
+
+The app finds chapters by itself when a transcript has none, so this step is optional. Use
+`tools/chapters.mjs` (Node 18+, no dependencies) to save them into the `.json`, or to
+use better sources than detection:
+
+```sh
+node tools/chapters.mjs media/book.json                         # detect and save
+node tools/chapters.mjs media/book.json --audio "Book.m4b"      # use the file's chapter markers (ffprobe)
+node tools/chapters.mjs media/book.json --list chapters.txt     # use your own list
+node tools/chapters.mjs media/book.json --dry-run               # just print what it would save
+```
+
+A chapter list has one `time title` per line, for example `0:00 Prologue` or
+`1:02:03 Chapter Seven`; blank lines and lines starting with `#` are ignored.
+
+Detection, which is the same code in the app and the tool (`docs/chapters.js`), works in this order:
+
+1. **Opening and closing credits**: "… presents … read by …" at the start and "This has
+   been …", "… was produced by …" at the end, each separated from the story by a clear pause.
+2. **Spoken headings**: "Chapter Seven", "Part Two", "Book 3", "Prologue", "Epilogue" and
+   similar, said right after a pause. A short spoken subtitle ("Chapter Three. The Return.")
+   becomes part of the title. Used when at least two are found.
+3. **Estimated sections**: if there are no headings, as in a novel without chapters, the
+   story is split at its longest pauses into sections of roughly 5–10 minutes, named
+   *Section 1, 2, …*. Only pauses between Whisper segments count, because a gap inside a
+   segment can be words Whisper skipped rather than silence.
+
 ### Shrinking the audio for a phone
 
 Speech sounds fine at 32 kbps mono Opus, which makes a 2.5-hour book about 36 MB:
@@ -82,7 +111,8 @@ The player accepts:
                     "words": [[0.0, 0.31, " He"], [0.31, 0.52, " was"], …] } ] }
   ```
   `words` may also be objects `{ "start", "end", "word" }`, and a bare array of
-  segments is accepted. Segments without `words` fall back to estimated timing.
+  segments is accepted. Optional `"chapters": [{ "start": 0, "title": "Prologue" }, …]` and
+  `"chaptersSource"` (`manual`, `metadata` or `detected`) are written by `tools/chapters.mjs`. Segments without `words` fall back to estimated timing.
 - **WebVTT (`.vtt`) or SubRip (`.srt`)**: any subtitle file. Word timing is estimated by
   spreading each cue's duration across its words, so highlighting is approximate.
 
@@ -100,7 +130,10 @@ one; the trash icon removes a book (and its position and history) from this devi
 |---|---|
 | Tap a word | Jump to that word and play |
 | Scroll by hand | Pauses auto-scroll; **Jump to current line** resumes it |
-| Slider | Seek anywhere |
+| Slider | Seek anywhere; tick marks show chapter starts |
+| Chapter name under the title | Opens the chapter list: title, start, length, first words and progress; tap to jump |
+| ⏮ / ⏭ | Previous chapter (or the start of this one) / next chapter |
+| Chapter heading in the text | Jump to the start of that chapter |
 | ↺15 / ↻15 | Back / forward 15 seconds |
 | `1×` | Cycle speed: 0.75, 1, 1.25, 1.5, 1.75, 2 |
 | `Zz` | Sleep timer: cycles off → 15 → 30 → 60 minutes |
@@ -111,18 +144,18 @@ one; the trash icon removes a book (and its position and history) from this devi
 On desktop: <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds.
 
 Your position is saved continuously per book. Lock-screen, notification and headset
-buttons work through the Media Session API. The screen is kept on while audio is playing so
+buttons work through the Media Session API; their next/previous buttons move by chapter. The screen is kept on while audio is playing so
 you can read along (released when paused).
 
 ### Listening history
 
 Every action that changes playback is logged per book: open, play, pause, skip, word tap,
-slider drag, lock-screen/headset seek, keyboard skip, speed change, sleep timer, transcript
+slider drag, chapter jump, lock-screen/headset seek, keyboard skip, speed change, sleep timer, transcript
 change, and reaching the end. The **History** sheet shows them newest first, each with:
 
 - the time of day (and date, if not today) and what happened, including where a play or
   pause came from (button, lock screen / headset, sleep timer, system);
-- the position, or *from → to* for jumps, plus a few words of the text at that point;
+- the position, or *from → to* for jumps, the chapter, and a few words of the text at that point;
 - **Back to** (where you were before a jump) and **Go to** (where it took you) buttons.
 
 Listening sessions are summarized inline: each play shows **how long since you last
@@ -139,7 +172,7 @@ Everything is local to the browser profile on that device:
 
 | What | Where |
 |---|---|
-| Books (audio file, transcript, title, duration) | IndexedDB database `audiobook-reader`, store `books` |
+| Books (audio file, transcript with chapters, title, duration) | IndexedDB database `audiobook-reader`, store `books` |
 | Playback position | `localStorage` key `pos:<book id>` |
 | Listening history | `localStorage` key `hist:<book id>` |
 | Speed and text size | `localStorage` key `prefs` |
@@ -153,11 +186,13 @@ low. Clearing the site's data in browser settings removes everything.
 ```
 docs/                  the web app, served by GitHub Pages (no build step)
   index.html           markup for the library and reader views
-  app.js               all behaviour: storage, parsing, sync, controls, history
+  app.js               all behaviour: storage, parsing, sync, controls, chapters UI, history
+  chapters.js          chapter detection, shared with tools/chapters.mjs
   style.css            styles (dark and light follow the system theme)
   sw.js                service worker: network first, cached copy when offline
   manifest.webmanifest PWA manifest, icon.svg app icon
 tools/transcribe.py    Whisper transcription with word timings (uv script)
+tools/chapters.mjs     add chapters to a transcript .json (Node)
 media/                 your local audio and transcripts (git-ignored)
 ```
 

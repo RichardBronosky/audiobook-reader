@@ -138,3 +138,36 @@ code { font-size: .9em; }
 #hist-list .dur[hidden] { display: none; }
 #hist-list li.live .what { color: var(--accent); }
 .hint a { color: inherit; }
+
+/* Chapters */
+.ttl { flex: 1; min-width: 0; margin: 0 8px; display: flex; flex-direction: column; }
+.ttl h1 { margin: 0; }
+#chap-now {
+  align-self: flex-start; max-width: 100%; padding: 0; text-align: left;
+  font-size: 13px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chap-now::after { content: ' ▾'; }
+#text h2.ch {
+  margin: 1.6em 0 .8em; font: 600 .8em/1.3 system-ui, sans-serif;
+  letter-spacing: .12em; text-transform: uppercase; color: var(--accent); cursor: pointer;
+}
+#text h2.ch:first-child { margin-top: 0; }
+#text h2.ch.pause, #text h2.ch.credits { display: flex; align-items: center; gap: .8em; font-size: .62em; color: var(--muted); }
+#text h2.ch.pause::before, #text h2.ch.pause::after,
+#text h2.ch.credits::before, #text h2.ch.credits::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.track { flex: 1; position: relative; display: flex; }
+.track input { flex: 1; position: relative; z-index: 1; }
+#ticks { position: absolute; left: 8px; right: 8px; top: 50%; height: 12px; transform: translateY(-50%); pointer-events: none; }
+#ticks i { position: absolute; top: 0; width: 2px; height: 100%; margin-left: -1px; background: var(--muted); opacity: .55; border-radius: 1px; }
+.ctrls { max-width: 28rem; }
+#chap-note { margin: 0 0 8px; }
+#chap-list { list-style: none; margin: 0; padding: 0; }
+#chap-list li { border-top: 1px solid var(--line); }
+#chap-list button { display: block; width: 100%; text-align: left; padding: 12px 0; }
+#chap-list .snip { display: block; font: italic 15px/1.4 "Literata", "Noto Serif", Georgia, serif; color: var(--muted); margin: 4px 0 8px; }
+#chap-list .when { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#chap-list .cbar { display: block; height: 3px; background: var(--line); border-radius: 2px; }
+#chap-list .cbar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+#chap-list li.now .what { color: var(--accent); }
+#chap-list li.now { background: linear-gradient(90deg, var(--hl), transparent 70%); margin: 0 -16px; padding: 0 16px; }
+.pill { white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }

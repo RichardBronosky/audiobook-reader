@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Chapters. Detected automatically from the transcript: opening and closing credits,
+  spoken headings ("Chapter Seven", "Prologue"…), or estimated sections at long pauses
+  when the book has no headings. Shown as headings in the text, the current chapter under
+  the title, a chapter list with progress, tick marks on the slider, ⏮/⏭ buttons, and
+  next/previous on the lock screen and headset. Chapter jumps are logged in History, and
+  each History entry names its chapter.
+- `tools/chapters.mjs` saves chapters into a transcript `.json`, using the audio file's chapter
+  markers, your own `time title` list, or the same detection as the app.
+- Books added before this version get chapters when next opened.
+
 ## 0.1.0 (2026-12-04)
 
 First release.
