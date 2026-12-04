@@ -201,3 +201,18 @@ code { font-size: .9em; }
 #hl-items .pos { color: var(--muted); font-size: 13px; }
 #hl-items .go { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .linkish { color: var(--accent); text-decoration: underline; padding: 0; font-size: inherit; }
+
+/* Buttons shown while paused, and the header subtitle row */
+.pillrow {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 6;
+  bottom: calc(146px + env(safe-area-inset-bottom)); display: flex; gap: 10px;
+}
+.pillrow .pill { position: static; transform: none; display: flex; align-items: center; gap: 6px; }
+.pillrow .pill svg { width: 18px; height: 18px; }
+.pill.findpg { background: var(--ink); color: var(--bg); }
+.ttl .sub { display: flex; gap: 10px; min-width: 0; align-items: baseline; }
+#chap-now { min-width: 0; }
+#pg-now {
+  flex: none; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent);
+  text-decoration: underline; text-underline-offset: 3px;
+}

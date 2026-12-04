@@ -16,6 +16,10 @@
   questions (where the story starts and ends), then interpolation search with galloping
   and bisection using Earlier / Yes / Later answers, which learns from every confirmed page.
   Highlights list with go to, change page, delete and copy all. Estimated print page in the header.
+- **Find page** (in the header, and next to Highlight while paused) finds the print page of
+  the passage you're on without making a highlight.
+- Fix: the service worker could serve files up to 10 minutes stale after a deployment
+  (GitHub Pages HTTP cache); it now revalidates every request. The build shows in the library footer.
 - Text size is now a single **Aa** button that cycles sizes, making room for the highlights icon.
 
 ## 0.1.0 (2026-12-04)

@@ -36,7 +36,7 @@
       <p id="add-status" class="hint" aria-live="polite"></p>
     </form>
     <p class="hint small" id="storage"></p>
-    <p class="hint small">Audiobook Reader v0.1.0 ·
+    <p class="hint small">Audiobook Reader 0.2.0-dev (build 2026-12-04.4) ·
       <a href="https://github.com/RichardBronosky/audiobook-reader">source &amp; instructions</a></p>
   </main>
 </section>
@@ -49,7 +49,10 @@
     </button>
     <div class="ttl">
       <h1 id="title"></h1>
-      <button id="chap-now" hidden aria-label="Chapters"></button>
+      <div class="sub">
+        <button id="chap-now" hidden aria-label="Chapters"></button>
+        <button id="pg-now" hidden aria-label="Find the page in my printed book"></button>
+      </div>
     </div>
     <button id="hist" class="icon" aria-label="Listening history" title="Listening history">
       <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
@@ -67,9 +70,14 @@
 
   <button id="follow" class="pill" hidden>Jump to current line</button>
   <button id="undo" class="pill undo" hidden></button>
-  <button id="mark" class="pill mark" hidden>
-    <svg viewBox="0 0 24 24"><path d="M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6M9 11l4 4"/></svg> Highlight
-  </button>
+  <div id="paused" class="pillrow" hidden>
+    <button id="mark" class="pill mark">
+      <svg viewBox="0 0 24 24"><path d="M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6M9 11l4 4"/></svg> Highlight
+    </button>
+    <button id="findpg" class="pill findpg">
+      <svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg> Find page
+    </button>
+  </div>
 
   <div id="hlsheet" class="sheet-bg" hidden>
     <div class="sheet" role="dialog" aria-label="Highlight">

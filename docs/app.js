@@ -202,7 +202,7 @@ const LABELS = {
   open: 'Opened book', close: 'Closed book', play: 'Played', pause: 'Paused', ended: 'Reached the end',
   skip: 'Skipped', tap: 'Tapped a word', scrub: 'Dragged the slider', remote: 'Seek from lock screen / headset',
   key: 'Keyboard skip', restore: 'Went back via history', undo: 'Undid a jump', speed: 'Speed', sleep: 'Sleep timer',
-  transcript: 'Transcript added', chapter: 'Jumped to chapter', highlight: 'Highlighted',
+  transcript: 'Transcript added', chapter: 'Jumped to chapter', highlight: 'Highlighted', page: 'Found print page',
 };
 function describe(e) {
   let l = LABELS[e.k] || e.k;
@@ -212,6 +212,7 @@ function describe(e) {
   if ((e.k === 'play' || e.k === 'pause') && e.x) l += ` (${e.x})`;
   if (e.k === 'chapter' && e.x) l += `: ${e.x}`;
   if (e.k === 'highlight' && e.x) l += ` (p. ${e.x})`;
+  if (e.k === 'page' && e.x) l += `: p. ${e.x}`;
   return l;
 }
 const isJump = e => Math.abs(e.to - e.from) >= 1;
@@ -348,7 +349,7 @@ function closeBook() {
   savePos(); logEvent('close', audio.currentTime); cause = 'close'; audio.pause(); audio.removeAttribute('src'); audio.load();
   if (objUrl) URL.revokeObjectURL(objUrl);
   book = null; objUrl = null; cur = -1; curChap = -2; chapters = []; $('text').textContent = '';
-  highlights = []; anchors = []; $('mark').hidden = true;
+  highlights = []; anchors = []; $('paused').hidden = true;
 }
 
 // Paragraph breaks: a pause of over a second after a sentence (tuned on Whisper word timings),
@@ -395,7 +396,7 @@ function render(tr) {
   box.style.setProperty('--fs', (prefs.fs || 21) + 'px');
   box.scrollTop = 0;
   applyMarks();
-  $('mark').hidden = !audio.paused;
+  $('paused').hidden = !audio.paused;
 }
 
 // Index of the last word that has started at time t.
@@ -552,7 +553,7 @@ function askPage(srch) {
   $('hl-title').textContent = 'Find the page';
   const range = isFinite(srch.hi) ? `pages ${srch.lo}–${srch.hi}` : `page ${srch.lo} or later`;
   const el = body(`<p class="hint small">Question ${srch.asked + 1}${srch.asked ? ' · narrowed to ' + range : ''}</p>
-    <p class="askp">Is this passage on <b>page ${srch.page}</b>?</p>
+    <p class="askp">Does this passage <b>start</b> on <b>page ${srch.page}</b>?</p>
     <div class="hlrow three">
       <button data-a="earlier" class="hgo alt">◀ Earlier page</button>
       <button data-a="yes" class="hgo">Yes, page ${srch.page}</button>
@@ -570,7 +571,26 @@ function askPage(srch) {
 }
 function pageFound(p) {
   learnPage(starts[pending.a], p);
-  saveHighlight(p);
+  if (!pending.pageOnly) return saveHighlight(p);
+  // "Find page" without highlighting: report it, offer to highlight too.
+  saveMarks(); logEvent('page', starts[pending.a], starts[pending.a], p);
+  labelPage = null; cur = -1; sync(false);
+  $('hl-title').textContent = 'Page found';
+  const el = body(`<p class="askp">This passage starts on <b>page ${p}</b> of your book.</p>
+    <button id="pf-done" class="primary">Done</button>
+    <button id="pf-mark" class="hgo alt wide">Highlight it too</button>`);
+  el.prepend(quote(pending.a, Math.min(pending.b, pending.a + 30)));
+  $('pf-done').onclick = closeHlSheet;
+  $('pf-mark').onclick = () => { pending.pageOnly = false; saveHighlight(p); };
+}
+// Find the print page of what's playing now, without making a highlight.
+function findCurrentPage() {
+  if (!starts || !starts.length) return;
+  doPause('find page');
+  const [a, b] = sentenceAround(Math.max(0, cur));
+  pending = { a, b, base: [a, b], pageOnly: true };
+  $('hlsheet').hidden = false;
+  findPage();
 }
 function saveHighlight(page) {
   const a = pending.a, b = pending.b;
@@ -629,6 +649,8 @@ $('hl-copy').onclick = async () => {
   setTimeout(() => { $('hl-copy').textContent = 'Copy all'; }, 1500);
 };
 $('mark').onclick = startHighlight;
+$('findpg').onclick = findCurrentPage;
+$('pg-now').onclick = findCurrentPage;
 $('hl-close').onclick = closeHlSheet;
 $('hll-close').onclick = closeHighlights;
 $('hlsheet').addEventListener('click', e => { if (e.target.id === 'hlsheet') closeHlSheet(); });
@@ -637,14 +659,14 @@ $('hllist').addEventListener('click', e => { if (e.target.id === 'hllist') close
 /* ---------- chapter navigation ---------- */
 // Header subtitle: current chapter and, once pages are calibrated, the estimated print page.
 let labelPage = null;
+// Header subtitle: [current chapter ▾] [print page]. The page part is a button: before the
+// edition is set up it reads "Find page", afterwards the estimate ("p. ≈53"); tap to pin it down.
 function updateLabel() {
-  const parts = [];
-  // Keep it short enough for a phone header: drop "n of N" once a page estimate is shown.
-  if (curChap >= 0 && chapters[curChap]) parts.push(chapters[curChap].title +
-    (labelPage == null ? ` · ${curChap + 1} of ${chapters.length}` : ''));
-  if (labelPage != null) parts.push(`p. ≈${labelPage}`);
-  $('chap-now').textContent = parts.join(' · ');
-  $('chap-now').hidden = !parts.length;
+  const c = curChap >= 0 && chapters[curChap];
+  $('chap-now').textContent = c ? c.title : '';
+  $('chap-now').hidden = !c;
+  $('pg-now').textContent = labelPage != null ? `p. ≈${labelPage}` : 'Find page';
+  $('pg-now').hidden = !(starts && starts.length);
 }
 function drawChapterUI() {
   const has = chapters.length > 0;
@@ -759,14 +781,14 @@ async function wake(on) {
 
 audio.addEventListener('play', () => {
   if (book && audio.src) logEvent('play', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
-  $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause'); $('mark').hidden = true;
+  $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause'); $('paused').hidden = true;
   cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); wake(true);
 });
 audio.addEventListener('ended', () => logEvent('ended', audio.currentTime));
 audio.addEventListener('pause', () => {
   if (cause !== 'close' && book && audio.src && !audio.ended) logEvent('pause', audio.currentTime, audio.currentTime, cause || 'system'); cause = '';
   $('play').classList.remove('playing'); $('play').setAttribute('aria-label', 'Play');
-  $('mark').hidden = !(book && starts && starts.length);
+  $('paused').hidden = !(book && starts && starts.length);
   cancelAnimationFrame(raf); savePos(); wake(false);
 });
 audio.addEventListener('timeupdate', () => {

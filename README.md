@@ -151,6 +151,12 @@ you can read along (released when paused).
 
 ### Highlights and print page numbers
 
+**To find the page you're on**, tap **Find page** in the header (under the title), or
+**Find page** next to **Highlight** while paused. It asks the questions below for the
+passage you're paused on and tells you the page, with an option to highlight it too. Once
+your edition is set up, the header shows the estimated page instead (*p. ≈53*); tap it to
+pin down the exact page.
+
 When playback is paused, a yellow **Highlight** button appears. It selects the sentence
 you're paused on; **+ sentence before / after** widen it. Then either save it, or tap
 **Find the page in my book** to get its page number in the printed copy you own.
@@ -160,7 +166,7 @@ pages, so the app learns your edition from you:
 
 1. **Once per book, two questions:** the page where the story begins and the page where it
    ends (it shows you the first and last words). Either can be skipped.
-2. **For each highlight:** it predicts the page and asks *"Is this passage on page 52?"*
+2. **For each passage:** it predicts the page and asks *"Does this passage start on page 52?"*
    Answer **Earlier page**, **Yes** or **Later page**, or type the page if you already see it.
 
 How it predicts and narrows down:
@@ -236,6 +242,10 @@ media/                 your local audio and transcripts (git-ignored)
 ```
 
 ## Development
+
+To see which version a device is running, check the build shown at the bottom of the library
+screen. The service worker revalidates every file with the server, so a normal reload picks up
+a new deployment as soon as GitHub Pages has published it (about a minute after pushing).
 
 There are no dependencies or build step. Serve `docs/` and open it:
 
