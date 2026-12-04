@@ -1,0 +1,337 @@
+'use strict';
+// Audiobook Reader: plays a local audiobook and scrolls its transcript in sync.
+// Books (audio blob + transcript) are stored in IndexedDB on this device only.
+
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+
+/* ---------- storage ---------- */
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('audiobook-reader', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('books', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function store(mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction('books', mode);
+    const req = fn(t.objectStore('books'));
+    t.oncomplete = () => res(req && req.result);
+    t.onerror = t.onabort = () => rej(t.error);
+  });
+}
+const allBooks = () => store('readonly', s => s.getAll());
+const getBook = id => store('readonly', s => s.get(id));
+const putBook = b => store('readwrite', s => s.put(b));
+const delBook = id => store('readwrite', s => s.delete(id));
+
+const prefs = JSON.parse(localStorage.getItem('prefs') || '{}');
+const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
+const posKey = id => 'pos:' + id;
+
+/* ---------- transcript parsing ---------- */
+// Normalised form: { segments: [{ start, end, words: [[start, end, text], ...] }] }
+function parseTranscript(name, raw) {
+  if (/\.json$/i.test(name) || /^\s*[\[{]/.test(raw)) {
+    const j = JSON.parse(raw);
+    const segs = Array.isArray(j) ? j : j.segments;
+    return {
+      title: j.title,
+      segments: segs.map(s => ({
+        start: s.start, end: s.end,
+        words: s.words && s.words.length ? s.words.map(w => Array.isArray(w) ? w : [w.start, w.end, w.word])
+                                         : spread(s.start, s.end, s.text),
+      })),
+    };
+  }
+  return { segments: parseCues(raw).map(c => ({ start: c.start, end: c.end, words: spread(c.start, c.end, c.text) })) };
+}
+// SRT / VTT cues
+function parseCues(raw) {
+  const t = s => { const p = s.replace(',', '.').split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
+  const out = [];
+  for (const block of raw.replace(/\r/g, '').split(/\n\n+/)) {
+    const lines = block.split('\n');
+    const i = lines.findIndex(l => l.includes('-->'));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split('-->').map(x => x.trim().split(/\s/)[0]);
+    const text = lines.slice(i + 1).join(' ').replace(/<[^>]+>/g, '').trim();
+    if (text) out.push({ start: t(a), end: t(b), text });
+  }
+  return out;
+}
+// No word timings: spread the cue's duration over its words by length.
+function spread(start, end, text) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const total = words.reduce((n, w) => n + w.length + 1, 0) || 1;
+  let t = start;
+  return words.map(w => { const d = (end - start) * (w.length + 1) / total; const r = [t, t + d, w]; t += d; return r; });
+}
+
+/* ---------- library view ---------- */
+const fmt = s => {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+
+async function showLibrary() {
+  closeBook();
+  $('reader').hidden = true; $('library').hidden = false;
+  document.title = 'Audiobook Reader';
+  const books = (await allBooks()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  const ul = $('books'); ul.textContent = '';
+  $('empty').hidden = books.length > 0;
+  for (const b of books) {
+    const pos = +localStorage.getItem(posKey(b.id)) || 0;
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="open"><span class="name"></span><span class="meta"></span>
+      <div class="prog"><i></i></div></button>
+      <button class="icon del" aria-label="Remove book"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>`;
+    li.querySelector('.name').textContent = b.title;
+    li.querySelector('.meta').textContent = b.duration ? `${fmt(pos)} of ${fmt(b.duration)}` : '';
+    li.querySelector('.prog i').style.width = b.duration ? (100 * pos / b.duration).toFixed(1) + '%' : '0';
+    li.querySelector('.open').onclick = () => { location.hash = b.id; };
+    li.querySelector('.del').onclick = async () => {
+      if (!confirm(`Remove “${b.title}” from this device?`)) return;
+      await delBook(b.id); localStorage.removeItem(posKey(b.id)); showLibrary();
+    };
+    ul.append(li);
+  }
+  if (navigator.storage && navigator.storage.estimate) {
+    const e = await navigator.storage.estimate();
+    $('storage').textContent = `Using ${(e.usage / 1e6).toFixed(0)} MB of local storage.`;
+  }
+}
+
+$('add').onsubmit = async e => {
+  e.preventDefault();
+  const fa = $('f-audio').files[0], ft = $('f-text').files[0];
+  const st = $('add-status'), btn = e.submitter || $('add').querySelector('button');
+  try {
+    btn.disabled = true; st.textContent = 'Reading transcript…';
+    const tr = parseTranscript(ft.name, await ft.text());
+    if (!tr.segments.length) throw new Error('No timed text found in the transcript file.');
+    st.textContent = 'Checking audio…';
+    const duration = await probeDuration(fa);
+    const title = $('f-title').value.trim() || tr.title || fa.name.replace(/\.[^.]+$/, '');
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    st.textContent = 'Saving to this device…';
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    await putBook({ id, title, audio: fa, audioType: fa.type, transcript: tr, duration, added: Date.now() });
+    $('add').reset(); st.textContent = '';
+    location.hash = id;
+  } catch (err) {
+    st.textContent = 'Could not add book: ' + err.message;
+  } finally { btn.disabled = false; }
+};
+function probeDuration(blob) {
+  return new Promise((res, rej) => {
+    const a = new Audio(), url = URL.createObjectURL(blob);
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => { URL.revokeObjectURL(url); res(a.duration); };
+    a.onerror = () => { URL.revokeObjectURL(url); rej(new Error('This browser cannot play that audio file.')); };
+    a.src = url;
+  });
+}
+
+/* ---------- reader ---------- */
+let book = null, starts = null, spans = [], paraOf = [], paras = [], cur = -1, follow = true, raf = 0, objUrl = null;
+
+async function openBook(id) {
+  const b = await getBook(id);
+  if (!b) { location.hash = ''; return; }
+  closeBook();
+  book = b; b.opened = Date.now(); putBook(b);
+  $('library').hidden = true; $('reader').hidden = false;
+  $('title').textContent = document.title = b.title;
+  render(b.transcript);
+  objUrl = URL.createObjectURL(b.audio);
+  audio.src = objUrl;
+  audio.playbackRate = prefs.rate || 1;
+  $('speed').textContent = (prefs.rate || 1) + '×';
+  const pos = +localStorage.getItem(posKey(id)) || 0;
+  audio.addEventListener('loadedmetadata', () => {
+    audio.currentTime = pos; $('dur').textContent = fmt(audio.duration);
+    sync(true);
+  }, { once: true });
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: b.title, artist: 'Audiobook Reader',
+      artwork: [{ src: 'icon.svg', sizes: '512x512', type: 'image/svg+xml' }] });
+  }
+}
+function closeBook() {
+  if (!book) return;
+  savePos(); audio.pause(); audio.removeAttribute('src'); audio.load();
+  if (objUrl) URL.revokeObjectURL(objUrl);
+  book = null; objUrl = null; cur = -1; $('text').textContent = '';
+}
+
+// Paragraph breaks: a long pause in the narration, or a very long run of text.
+const PARA_GAP = 1.4, PARA_MAX_WORDS = 160;
+function render(tr) {
+  const box = $('text'); box.textContent = '';
+  const startList = []; spans = []; paraOf = []; paras = [];
+  let p = null, prevEnd = -Infinity, count = 0;
+  const frag = document.createDocumentFragment();
+  for (const seg of tr.segments) {
+    const first = seg.words[0] ? seg.words[0][0] : seg.start;
+    const prevText = p && p.lastChild ? p.lastChild.textContent : '';
+    const sentenceEnd = /[.!?"”’]$/.test(prevText.trim());
+    if (!p || (first - prevEnd > PARA_GAP && sentenceEnd) || (count > PARA_MAX_WORDS && sentenceEnd)) {
+      p = document.createElement('p'); frag.append(p); paras.push(p); count = 0;
+    }
+    for (const [s, e, w] of seg.words) {
+      const t = w.trim(); if (!t) continue;
+      if (p.lastChild) p.append(' ');
+      const sp = document.createElement('span');
+      sp.textContent = t; sp.dataset.i = spans.length;
+      p.append(sp); spans.push(sp); startList.push(s); paraOf.push(paras.length - 1);
+      prevEnd = e; count++;
+    }
+  }
+  box.append(frag);
+  starts = Float64Array.from(startList);
+  box.style.setProperty('--fs', (prefs.fs || 21) + 'px');
+  box.scrollTop = 0;
+}
+
+// Index of the last word that has started at time t.
+function wordAt(t) {
+  let lo = 0, hi = starts.length - 1, ans = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (starts[m] <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+
+function sync(jump) {
+  if (!book || !starts || !starts.length) return;
+  const i = wordAt(audio.currentTime);
+  if (i !== cur) {
+    const old = spans[cur];
+    if (old) { old.classList.remove('on'); if (paraOf[cur] !== paraOf[i]) paras[paraOf[cur]].classList.remove('now'); }
+    spans[i].classList.add('on'); paras[paraOf[i]].classList.add('now');
+    const moved = !old || Math.abs(spans[i].offsetTop - old.offsetTop) > 4;
+    cur = i;
+    if (follow && (moved || jump)) scrollToCur(!jump);
+  } else if (jump && follow) scrollToCur(false);
+}
+function scrollToCur(smooth) {
+  const box = $('text'), el = spans[cur]; if (!el) return;
+  const target = el.offsetTop - box.clientHeight * 0.38;
+  box.scrollTo({ top: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+}
+function loop() { sync(false); updateTime(); raf = requestAnimationFrame(loop); }
+
+let scrubbing = false;
+function updateTime() {
+  if (scrubbing || !audio.duration) return;
+  $('cur').textContent = fmt(audio.currentTime);
+  $('scrub').value = Math.round(1000 * audio.currentTime / audio.duration);
+}
+
+let lastSave = 0;
+function savePos() { if (book && audio.duration) localStorage.setItem(posKey(book.id), audio.currentTime.toFixed(1)); }
+
+/* follow mode: stop auto-scrolling when the reader scrolls by hand */
+const text = $('text');
+const userScroll = () => { if (follow) { follow = false; $('follow').hidden = false; } };
+['wheel', 'touchmove'].forEach(ev => text.addEventListener(ev, userScroll, { passive: true }));
+$('follow').onclick = () => { follow = true; $('follow').hidden = true; scrollToCur(true); };
+
+// Tap a word to jump there.
+text.addEventListener('click', e => {
+  const sp = e.target.closest('span[data-i]'); if (!sp) return;
+  audio.currentTime = starts[+sp.dataset.i] + 0.01;
+  follow = true; $('follow').hidden = true;
+  if (audio.paused) audio.play();
+  sync(true);
+});
+
+/* ---------- player controls ---------- */
+const skip = d => { audio.currentTime = Math.min(Math.max(0, audio.currentTime + d), audio.duration || 0); sync(true); };
+$('play').onclick = () => audio.paused ? audio.play() : audio.pause();
+$('rew').onclick = () => skip(-15);
+$('fwd').onclick = () => skip(15);
+const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
+$('speed').onclick = () => {
+  const r = RATES[(RATES.indexOf(audio.playbackRate) + 1) % RATES.length] || 1;
+  audio.playbackRate = prefs.rate = r; savePrefs(); $('speed').textContent = r + '×';
+};
+const setFs = d => { prefs.fs = Math.min(36, Math.max(14, (prefs.fs || 21) + d)); savePrefs();
+  text.style.setProperty('--fs', prefs.fs + 'px'); requestAnimationFrame(() => scrollToCur(false)); };
+$('smaller').onclick = () => setFs(-2);
+$('bigger').onclick = () => setFs(2);
+$('back').onclick = () => { location.hash = ''; };
+
+const scrub = $('scrub');
+scrub.addEventListener('input', () => { scrubbing = true; $('cur').textContent = fmt(scrub.value / 1000 * audio.duration); });
+scrub.addEventListener('change', () => {
+  scrubbing = false; audio.currentTime = scrub.value / 1000 * audio.duration;
+  follow = true; $('follow').hidden = true; sync(true);
+});
+
+// Sleep timer: tap to cycle off → 15 → 30 → 60 minutes.
+const SLEEPS = [0, 15, 30, 60];
+let sleepIdx = 0, sleepTimer = 0;
+$('sleep').onclick = () => {
+  sleepIdx = (sleepIdx + 1) % SLEEPS.length; clearTimeout(sleepTimer);
+  const m = SLEEPS[sleepIdx], b = $('sleep');
+  b.classList.toggle('armed', !!m); b.textContent = m ? m + 'm' : 'Zz';
+  if (m) sleepTimer = setTimeout(() => { audio.pause(); sleepIdx = 0; b.classList.remove('armed'); b.textContent = 'Zz'; }, m * 60e3);
+};
+
+/* keep the screen on while playing, so the text stays visible */
+let lock = null;
+async function wake(on) {
+  try {
+    if (on && !lock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; };
+    } else if (!on && lock) { await lock.release(); lock = null; }
+  } catch { /* not allowed; fine */ }
+}
+
+audio.addEventListener('play', () => {
+  $('play').classList.add('playing'); $('play').setAttribute('aria-label', 'Pause');
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); wake(true);
+});
+audio.addEventListener('pause', () => {
+  $('play').classList.remove('playing'); $('play').setAttribute('aria-label', 'Play');
+  cancelAnimationFrame(raf); savePos(); wake(false);
+});
+audio.addEventListener('timeupdate', () => {
+  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePos(); }
+  if (audio.paused || document.hidden) { sync(false); updateTime(); }
+  if ('mediaSession' in navigator && audio.duration && navigator.mediaSession.setPositionState) {
+    try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: audio.currentTime, playbackRate: audio.playbackRate }); } catch {}
+  }
+});
+audio.addEventListener('seeked', () => { if (audio.paused) { sync(true); updateTime(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) savePos();
+  else if (!audio.paused) { wake(true); sync(true); }
+});
+window.addEventListener('pagehide', savePos);
+
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler('play', () => audio.play());
+  ms.setActionHandler('pause', () => audio.pause());
+  ms.setActionHandler('seekbackward', () => skip(-15));
+  ms.setActionHandler('seekforward', () => skip(15));
+  try { ms.setActionHandler('seekto', d => { audio.currentTime = d.seekTime; sync(true); }); } catch {}
+}
+
+document.addEventListener('keydown', e => {
+  if (!book || e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+  else if (e.key === 'ArrowLeft') skip(-5);
+  else if (e.key === 'ArrowRight') skip(5);
+});
+
+/* ---------- routing ---------- */
+function route() { const id = location.hash.slice(1); id ? openBook(id) : showLibrary(); }
+window.addEventListener('hashchange', route);
+route();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

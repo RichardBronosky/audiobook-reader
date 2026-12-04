@@ -1,0 +1,15 @@
+# Copyrighted book media stays on this machine; only the player is published.
+*.webm
+*.opus
+*.ogg
+*.mp3
+*.m4a
+*.m4b
+*.wav
+*.flac
+media/
+site/
+*.json
+!docs/*.json
+*.vtt
+*.srt
